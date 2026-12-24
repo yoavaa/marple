@@ -30,7 +30,9 @@ Status: **Design**, awaiting approval. Builds on DL#01.
   - deliverables = max(unique PRs, 1) per session
   - tokens reported as input · output, never dollars
   - agent-hours = Σ `turn_duration`
-- **Store numbers and labels, not conversation text** (see Q1).
+- **Store numbers, normalized signatures and a short generated summary. Never raw titles, prompts or commands** (Q1).
+  - The summary is one sentence of up to 25 words, written by a detached `claude -p --model haiku --no-session-persistence` call from an in-memory digest. The digest is never written to disk.
+  - The call runs with `MARPLE_DISABLE=1`, so its own `SessionEnd` is skipped. ✅ The variable reaches the hook (`log2.jsonl` test, 2026-12-24).
 
 ## Background
 
@@ -60,6 +62,14 @@ Null hypothesis for the hook: can the report skill alone parse transcripts on de
    - Keep the session title (`ai-title` / `custom-title`), the first prompt truncated to 200 characters, and the 10 slowest Bash commands truncated to 120 characters, with `KEY=value`, `--token …` and URL credentials redacted.
    - No assistant text and no tool outputs.
    - Open: is the first prompt OK, or titles only?
+
+   **A (user decision): neither. Record a short summary of what the session was about, not raw titles or text.**
+   - The extractor builds a digest in memory only. It holds the repo, the `ai-title`, the first 5 human prompts (each cut to 300 characters), the top friction signatures, the PR count, and the file types edited.
+   - It sends the digest to `claude -p --model haiku --no-session-persistence` and asks for one sentence of up to 25 words saying what the session was about, with no names, secrets or paths.
+   - Only that sentence is stored (`summary.text`).
+   - Slow commands are stored as normalized signatures only (`friction[].sig`), never as raw command lines.
+   - ✅ Tested on 2026-12-24: 5s, and the result was "Bazel build fix for missing second-party pins, followed by a rerun of the `//jay/...` build and a PR opened in wix-private/wix-vmr-repo."
+   - The call cost ~27k input tokens, almost all of it Claude Code's own system prompt, plus 57 output tokens. Phase 0 tries `--system-prompt` and a tool-less setup to get under 5k.
 2. **Q: Backfill in release 1?**
    **Proposed: yes.** `node src/extract.ts --all` runs the same code over every transcript that has no record or a stale one. It covers the hook's gaps (`kill -9`, SSH drops) and imports existing history on install. The cost is one loop.
 3. **Q: Python or Node?**
@@ -74,6 +84,7 @@ Null hypothesis for the hook: can the report skill alone parse transcripts on de
 10. **Q: Can repeated human corrections (category L, for example "run yarn confirm before push" repeated 5×) be detected without storing prompts?**
     **Proposed:** keep a normalized fingerprint of each short correction-like prompt: lowercased, numbers and paths stripped, cut to 80 characters, and only for prompts under 200 characters that match correction cues ("no,", "don't", "always", "you forgot", "again", "I told you"). That's enough to group repeats across sessions.
     Open: acceptable alongside Q1?
+    Note after Q1's answer: a fingerprint is derived text, so it doesn't sit well with "no raw text". An alternative is to let the summarizer also return up to 3 normalized "rules the human had to repeat", as short abstract phrases like "run lint before push". Cross-session grouping then works on those phrases.
 4. **Q: How is the project identified?**
    **A:** At hook time, `git -C <cwd> remote get-url origin` becomes `repo` (for example `wix-private/wix-vmr-repo`). If there is no remote, use the git top-level directory name, and if that fails, the `cwd` basename. Backfill can't do this, so it falls back to the project directory name with worktree suffixes stripped.
 5. **Q: How are Bash commands classified?**
@@ -113,6 +124,7 @@ marple/
   src/metrics.ts               # time, tokens, tools, PRs, interaction
   src/friction.ts              # friction events + signature normalization
   src/report.ts                # CLI: records → KPI + papercut tables (md | json)
+  src/summary.ts               # in-memory digest → claude -p haiku → summary.text
   src/types.ts                 # SessionRecord v1, FrictionEvent
   skills/report/SKILL.md       # how Claude builds the report
   test/fixtures/*.jsonl        # synthetic transcripts
@@ -155,6 +167,23 @@ exit 0
 - **The extractor captures git context first**, then parses, writes the record atomically (temp file + rename), and deletes the input file.
 - **Leftover input files are retried by `--all`.**
 
+### Summary
+
+After the record is written, `extract.ts` (`src/summary.ts`) does the following:
+
+1. Builds the digest (Q1) in memory.
+2. Resolves `claude` the same way the hook resolves `node`: `command -v claude`, then `~/.local/bin/claude`, then `/opt/homebrew/bin/claude`.
+3. Spawns the summary call and waits up to 60s:
+   ```bash
+   MARPLE_DISABLE=1 claude -p --model haiku --no-session-persistence --output-format json \
+     "<fixed instruction>" < digest
+   ```
+4. Re-reads the record, sets `summary`, and writes it atomically.
+
+- **If the call fails**, it leaves `summary: null` and logs the error. `--all` retries any record whose summary is null, as long as the transcript still exists.
+- **The summary call's own tokens** are kept in `summary.tokens`, so the overhead marple adds is visible in the reports.
+- **Config:** `~/.marple/config.json` `{"summary": {"enabled": true, "model": "haiku"}}`.
+
 ### Record (schema v1)
 
 ```jsonc
@@ -168,7 +197,9 @@ exit 0
   "context": { "cwd": "…", "repo": "wix-private/wix-vmr-repo", "branch": "fix-x",
                "host": "coder-yoav-jay", "env": "coder", "claude_version": "2.1.358" },
   "entrypoint": "cli", "is_interactive": true,
-  "title": "Fix bazel pin refresh", "first_prompt": "…(≤200)",
+  "summary": { "text": "Fixed a Bazel build broken by stale second-party pins and opened a PR.",
+               "model": "claude-haiku-5-5", "tokens": { "input": 4100, "output": 40 },
+               "at": "2026-12-24T09:12:09Z" },   // null until generated
   "time": { "start": "…", "end": "…", "wall_s": 0, "active_s": 0, "agent_s": 0,
             "model_step_median_s": 0 },
   "tokens": { "input": { "fresh": 0, "cache_read": 0, "cache_write": 0 }, "output": 0,
@@ -178,7 +209,7 @@ exit 0
   "tools": { "calls": 0, "errors": 0, "error_s": 0,
              "bash_s": { "test": 0, "build": 0, "install": 0, "ci": 0, "explore": 0, "other": 0 },
              "by_name": { "Bash": 0, "Edit": 0 }, "outliers_over_900s": 1,
-             "slowest": [ { "class": "build", "s": 305, "cmd": "bazel build //jay/…(≤120)" } ] },
+             "slowest": [ { "class": "build", "s": 305, "sig": "bazel build //jay/<path>" } ] },
   "output": { "prs": [ { "repo": "wix-private/wix-vmr-repo", "number": 1234 } ],
               "files_edited": 0, "subagents": 0 },
   "friction": [   // one entry per signature in this session (see Friction events)
@@ -284,6 +315,11 @@ Report template:
 5. **Robustness.** A truncated last line, an unknown record type or a missing `usage` produces a record and a log line, not a crash.
 6. **Coder.** Release 1 installed on `yoav/jay` produces records for coderplex sessions, with `repo` read from the worktree's git remote.
 7. **Report.** `/marple:report` writes a report that has the name note, the KPI table with tokens per PR and tokens per agent-hour, a papercuts section with confirmed causes, and at least one villain cited with evidence.
+7b. **Summary.**
+   - 95% of interactive sessions on the test data get a summary of up to 25 words.
+   - No record contains a raw prompt, title or command line. A test greps the records for the fixtures' prompt strings.
+   - The summary call adds no transcript and does not trigger another summary.
+   - Its input is under 5k tokens.
 8. **Type safety.** `npx tsc --noEmit` passes, and `node --test` runs all tests directly on the `.ts` sources.
 
 ## Scope Pre-mortem (not handled in release 1)
@@ -306,7 +342,8 @@ Report template:
    - The plugin layout (`.claude-plugin/plugin.json`, `hooks/hooks.json`, `skills/<name>/SKILL.md`).
    - `${CLAUDE_PLUGIN_ROOT}` in hook commands.
    - Whether plugin `SessionEnd` hooks get the same stdin and budget.
-   - Which `PATH` a hook gets in an interactive session and in a coderplex-launched session.
+   - Which `PATH` a hook gets in an interactive session and in a coderplex-launched session, and whether a detached child can find `claude`.
+   - The smallest setup for the summary call (a minimal `--system-prompt`, no tools) that gets its input under 5k tokens.
    - Local install with `claude --plugin-dir`.
 
    Check each with a minimal plugin and the DL#01 test hook.
@@ -321,6 +358,7 @@ Report template:
    - each friction kind
 2. **`extract.ts`,** with `transcript.ts`, `metrics.ts` and `friction.ts`. Single mode and `--all`, with `node --test` unit tests. Then run it on the real transcripts and compare against DL#01 (criterion 3).
 3. **The hook,** `session-end.sh` + `hooks.json`. Re-run the exit matrix (criteria 1, 2, 4).
+3b. **`summary.ts`.** The digest, the summary call and the retry in `--all`. Includes the no-raw-text test (criterion 7b).
 4. **`report.ts`.** KPI, papercut and category tables in markdown and JSON, with tests. Check criterion 3b on the real data.
 5. **`skills/report/SKILL.md`,** then a live report on the laptop data (criterion 7).
 6. **Coder install** (criterion 6), then append Implementation Results.
@@ -358,4 +396,4 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 - **TypeScript on Node's built-in type stripping, rather than a compiled bundle or Python.** It's the user's language, with types and no build. The costs: it needs Node ≥ 22.18 at a path the hook can find, and it limits us to erasable syntax. The hook logs and skips, rather than failing, when no suitable Node is found.
 - **Deterministic friction events plus Claude sampling, rather than Claude reading every session.** It scales to thousands of sessions and is reproducible, and Claude's attention goes where the numbers point. It misses friction that has no textual signal, until the self-report arrives in release 2.
 - **Deterministic aggregator plus a Claude skill, rather than Claude computing the KPIs.** Numbers stay reproducible and testable. Claude adds interpretation and evidence.
-- **Titles and the first prompt, rather than no text at all.** A report is much more readable with "what was this session", at a small privacy cost (Q1 is open).
+- **A generated summary, rather than raw titles or prompts, or no text at all.** Reports can still say "what was this session" without storing anything the user typed. The costs: one small model call per session (its tokens are recorded), a dependency on the `claude` CLI, and summaries that can be vague or wrong. Hence the 25-word cap and the fixed instruction.
