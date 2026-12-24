@@ -367,7 +367,9 @@ export function renderMarkdown(d: ReportData): string {
   outTable("By input tokens per PR", d.outliers.by_input_per_pr);
   outTable("By friction time", d.outliers.by_friction);
   if (d.interviews.length) {
-    L.push("", "## Interviews (agent self-reports: hypotheses, not measurements)", "");
+    L.push("", "## Interviews (uncalibrated agent self-reports: hypotheses, not measurements)", "");
+    L.push("> Calibration (DL#02, 2026-12-24): the top blocker matched hand coding in 4/10 sessions, and any of the 3 blockers matched in 6/10.");
+    L.push("> Interviews mostly add what measurement can't see (D wrong theories, B flaky tooling, J auth). Minutes are the agent's own estimates.", "");
     for (const i of d.interviews) {
       L.push(`- \`${short(i.session_id)}\` ${i.project} [${i.outcome}]: ${i.blockers.map((b) => `${b.cat} ${b.summary} (~${b.minutes_lost}m)`).join("; ")}. Fix: ${i.one_fix}`);
     }

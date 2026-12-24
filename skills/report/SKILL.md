@@ -63,7 +63,7 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
 
 5. **Villains lens.** For the top 3 outlier sessions, use `show.ts` (without `--grep`, or grepping errors and slow commands) and say what went wrong, with evidence: the session, the time, and the command or exchange.
 
-6. **Interviews** (if records have them): compare the agent's self-reported blockers with the measured friction. Say where they agree and where they don't. They are hypotheses, not measurements.
+6. **Interviews** (if records have them): compare the agent's self-reported blockers with the measured friction. Say where they agree and where they don't. They are **uncalibrated** hypotheses, not measurements: calibration matched hand coding on the top blocker in 4/10 sessions. Their value is what measurement can't see, mainly D (wrong theories and rework, the largest self-reported cost), plus B and J. Agents also tend to name the cause (B: a broken tool) where a measured view names the effect (A: a slow loop); treat those as the same finding.
 
 7. **Write the report** in markdown, using the template below. Save it as `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`. Then give the user a 5-line summary and the file path.
 

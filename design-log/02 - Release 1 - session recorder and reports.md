@@ -1,6 +1,6 @@
 # DL#02: Release 1, the session recorder and reports
 
-Status: **Implemented** (phases 0–8). Criterion 10, interview calibration, is pending. Builds on DL#01.
+Status: **Implemented** (phases 0–8). Criterion 10 failed as written, so interviews ship labeled uncalibrated. Builds on DL#01.
 
 ## Decisions for the Implementer (TL;DR)
 
@@ -590,3 +590,23 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
   The skill now explains remote deep dives, and says that long plain reads are waits.
 
 **Open:** criterion 10 (interview calibration) is waiting for the user's go-ahead on ~5M input tokens. The laptop install of the hook also needs the user's go-ahead. The laptop data so far comes from backfill only.
+
+### Criterion 10: interview calibration (2026-12-24)
+
+- **The run:** 10 laptop sessions (vmr ×3, jay ×4, dev-machine ×2, agentboard) were interviewed with `sonnet` and no tools. All 10 returned schema-valid answers, using **2.25M input and 6.7k output tokens** (the estimate was 4.9M, which is conservative).
+- **The reference** was DL#01's per-project hand coding: vmr A/F, jay A, dev-machine B, agentboard E.
+
+| Metric | Result |
+|---|---|
+| First-listed blocker matches the reference | 3/10 |
+| Blocker with the most minutes matches the reference | 4/10 |
+| Any of the 3 blockers matches the reference | **6/10** |
+| Any of the 3 blockers matches the measured top friction category | 4/10 |
+
+- **Verdict: criterion 10 fails as written** (it needed ≥6/10 on the top blocker). As designed, interviews are labeled **uncalibrated** in reports (`report.ts`) and in the skill.
+- **Finding: interviews complement measurement; they don't replace it.** In the same sessions, self-reported minutes by category were D 455, B 405, A 275, J 165. Measured friction was A 178, F 44, C 34, B 14, and zero for D and J. Wrong theories and rework (D) is the largest self-reported cost, and no tool timing can see it.
+- **Finding: cause and effect land in different categories.** In `7398fdbe`, the interview names "B: no local build, the Bazel pin is broken". DL#01 coded the same problem as A, the slow CI loop it caused. The taxonomy needs a rule here: code the cause, and note the effect. This goes into the release 2 DL.
+- **Finding: the model's blocker order isn't sorted by minutes.** Use the blocker with the most minutes.
+- **Release 2 input:** keep the interview opt-in. Revisit the live per-session interview only with a cause/effect rule in the prompt and a re-calibration.
+
+**Claims falsified:** "the interview's top blocker matches hand coding in ≥6/10" (criterion 10). It's 4/10 under the fairest single-blocker reading.
