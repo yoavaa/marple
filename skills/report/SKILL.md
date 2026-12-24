@@ -1,0 +1,122 @@
+---
+name: report
+description: Build a marple agent-velocity report from recorded Claude Code sessions (laptop and remotes like Coder) - KPIs (agent-hours/PR, tokens/PR, tokens/agent-hour), recurring papercuts across all sessions, human corrections, and outlier sessions, with evidence. Use when the user asks for a marple report, agent velocity, what slows agents down, papercuts, or session statistics.
+---
+
+# Marple report
+
+**marple** is named after Agatha Christie's Miss Marple. She solved cases by noticing that small, ordinary details repeat. This skill does the same with agent sessions: the numbers come from scripts, and you supply the detective work, meaning causes, evidence and fixes.
+
+## Setup
+
+- **Plugin root:** two directories above this skill's base directory. Call it `$M` (for example `M="<base dir>/../.."`).
+- **Node:** needs ≥ 22.18, which runs the `.ts` files directly. If `node` isn't on PATH, try `~/.nvm/versions/node/*/bin/node`, `~/.local/share/fnm/aliases/default/bin/node` or `/opt/homebrew/bin/node`.
+- **Data:** in `~/.marple/` (`sessions/*.json`, one record per session). Reports go to `~/.marple/reports/`.
+- **Scope:** take it from the user's request (date range, projects, environments). Default to the last 30 days.
+
+## Steps
+
+1. **Pull remote records.** If `~/.marple/config.json` has `remotes`, run:
+   ```bash
+   node "$M/src/sync.ts"
+   ```
+   If the user wants remote history imported, add `--backfill`. Report any remote that couldn't be reached, and continue.
+
+2. **Refresh local records.** This extracts missed sessions and adds missing summaries. The first run on a machine can take minutes, because each summary is one small Haiku call (~1k tokens). Tell the user before a long run.
+   ```bash
+   node "$M/src/extract.ts" --all --quiet
+   ```
+
+3. **Get the numbers.**
+   ```bash
+   node "$M/src/report.ts" --since <YYYY-MM-DD> [--project p1,p2] [--env laptop,coder] --top 25
+   ```
+   Add `--format json` when you need exact values. The output contains:
+   - KPIs per project × environment
+   - time shares
+   - two papercut rankings (by total time, and by sessions affected)
+   - human-correction summaries
+   - friction by category
+   - outlier sessions
+   - warnings
+
+   Never recompute these numbers yourself; quote them.
+
+4. **Papercuts lens.** This is the main job: find the small costs that recur across many sessions.
+   - Take the top ~20 entries of **each** ranking. Merge signatures that are the same problem, for example `yarn vitest run` and `yarn vitest run <path>`, or a slow test plus its reruns.
+   - For each merged papercut, look at 2–3 example sessions near the event:
+     ```bash
+     node "$M/src/show.ts" --session <id-prefix> --grep "<regex for the signature>" --context 3
+     ```
+     Confirm the actual cause: a flaky test, a missing doc, a cold cache, a slow tool, or the agent's own habit. Sessions synced from another machine have no local transcript; say so instead of guessing.
+   - Assign a category from the taxonomy below, and estimate its share of agent time from the table numbers.
+   - Propose the fix in this order of preference: **validation** (a check that catches it early) → **documentation** (CLAUDE.md, a guide) → **new tooling**.
+   - **Human corrections:** cluster the correction summaries by meaning across sessions. A rule the human repeated in 3 or more sessions is a papercut, and its fix is usually a hook, a check or a CLAUDE.md line.
+   - `cold_start` and `ask_user` are overlays. Report them, but don't add their time to totals.
+
+5. **Villains lens.** For the top 3 outlier sessions, use `show.ts` (without `--grep`, or grepping errors and slow commands) and say what went wrong, with evidence: the session, the time, and the command or exchange.
+
+6. **Interviews** (if records have them): compare the agent's self-reported blockers with the measured friction. Say where they agree and where they don't. They are hypotheses, not measurements.
+
+7. **Write the report** in markdown, using the template below. Save it as `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`. Then give the user a 5-line summary and the file path.
+
+## Taxonomy
+
+| Code | Category |
+|---|---|
+| A | Slow verify loop (tests, builds, installs) |
+| B | Broken or flaky environment and tooling |
+| C | Discoverability (searching, unknown APIs or facts) |
+| D | Wrong approach or rework |
+| E | Spec and steering |
+| F | External waits (CI, reviews) |
+| G | Cross-repo coordination |
+| H | Context loss (compaction) |
+| J | Auth and access |
+| K | Parallel-session contention |
+| L | A process rule the human had to repeat |
+| I | Other |
+
+## Report template
+
+```markdown
+# Marple report: <scope>, <date range>
+> *Named after Agatha Christie's Miss Marple, who solved cases by noticing that small,
+> ordinary details repeat ("that reminds me of…"). Marple does the same with your agent
+> sessions: it records every one and looks for the delays that keep coming back.*
+
+## Headline
+One sentence: what is slowest, and why.
+
+## KPIs
+Table per project × env: sessions, deliverables (max(PRs,1) per session), agent h/PR,
+tokens/PR (input · output), tokens/agent h (input · output). Then 2–3 sentences of reading.
+
+## Where the time goes
+Model vs test / build / install / ci / explore, per project. Call out anything over 25%.
+
+## Papercuts
+| papercut | category | total time | sessions | projects | confirmed cause | fix (validation → doc → tool) |
+Then the clustered human corrections (rules repeated across sessions).
+
+## Category totals
+A–L per project, with one line on the dominant category of each project.
+
+## Villains
+For each outlier session: what happened, evidence, and the lesson.
+
+## Recommendations
+Ranked by expected payoff. Each one names the KPI it should move and by roughly how much.
+
+## Caveats
+Excluded sessions, small samples (< 5 sessions), missing summaries, retention warnings,
+and synced sessions whose transcripts weren't inspected.
+```
+
+## Optional: agent interviews (only when the user asks)
+
+```bash
+node "$M/src/extract.ts" --all --interview [--since D] [--project P] [--min-agent-min 10] [--max N]
+```
+
+This resumes a copy of each old session and asks it for a structured retro. It prints a token estimate and asks for confirmation. Show the estimate to the user and get a yes before passing `--yes`.

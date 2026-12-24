@@ -1,7 +1,9 @@
 // CLI: transcript → SessionRecord. Callers: the SessionEnd hook (--hook-input), backfill (--all),
 // the report skill (--all --quiet) and tests (--transcript). See DL#02.
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { SessionAccumulator } from "./metrics.ts";
 import type { Digest } from "./metrics.ts";
@@ -9,7 +11,7 @@ import { Classifier } from "./friction.ts";
 import { captureContext, projectOf } from "./context.ts";
 import { readTranscript, subagentFiles, transcriptMtime, listTranscripts } from "./transcript.ts";
 import type { ReadStats } from "./transcript.ts";
-import { ensureDirs, hookInputsDir, isMain, loadConfig, log, projectsDir, readRecord, writeRecord } from "./store.ts";
+import { ensureDirs, hookInputsDir, isMain, loadConfig, log, marpleHome, projectsDir, readRecord, writeRecord } from "./store.ts";
 import { summarize, withCorrectionFriction } from "./summary.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
@@ -173,6 +175,13 @@ async function main(): Promise<void> {
     },
   });
   const config = loadConfig();
+  // Lets `sync.ts --backfill` find this install from another machine.
+  try {
+    ensureDirs();
+    writeFileSync(join(marpleHome(), "plugin-root"), resolve(dirname(fileURLToPath(import.meta.url)), ".."));
+  } catch {
+    // best effort
+  }
   const withSummary = summaryEnabled(config) && !values["no-summary"];
   if (values["hook-input"]) {
     await runHookInput(values["hook-input"], config, withSummary);

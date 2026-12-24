@@ -1,0 +1,11 @@
+{
+  "name": "marple-local",
+  "owner": { "name": "Yoav Abrahami" },
+  "plugins": [
+    {
+      "name": "marple",
+      "source": "./",
+      "description": "Records every Claude Code session and builds agent-velocity reports (KPIs, papercuts, villains)."
+    }
+  ]
+}
