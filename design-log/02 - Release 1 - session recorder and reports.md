@@ -542,3 +542,35 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 - **Summary call:** `--setting-sources ""` plus the minimal flags. Correction summaries are instructed to keep concrete commands, because a first trial produced "pre-push confirmation step" instead of "run yarn confirm".
 
 **Claims falsified:** none.
+
+### Phases 4–8: report, skill, Coder install, sync, interview (2026-12-24)
+
+- **Tests: 14/14 passing**, and `tsc --noEmit` is clean. New since phase 3: `report.ts` KPIs, papercut grouping, overlay exclusion, filters, recurring commands, and the interview (dry run, storage, no tools).
+- **Criterion 6 (Coder):** installed through the local marketplace (`claude plugin marketplace add ~/src/marple && claude plugin install marple@marple-local`). A session in a git checkout on Coder produced a record with `repo: jay-framework/website`, `env: coder`, `host: coder-yoav-jay` and a summary.
+- **Criterion 9 (sync):** `sync.ts --backfill` ran the remote backfill (84 sessions extracted and summarized on Coder in ~2 min) and pulled 85 records. A repeat sync wrote nothing. The combined report shows `coder` rows next to `laptop` rows.
+- **Combined data: 170 interactive sessions** (laptop + Coder). Coder KPIs now: jay 0.23 agent-hours/PR (7.7M input/PR), dev-machine 0.16 (7.2M), vmr 0.30 (11.5M), wix 0.08 (2.9M). These match DL#01's Coder numbers (0.24, 0.17, 0.30, 0.08) within retention drift.
+- **Criterion 7c (corrections), passed:** with summaries regenerated, the correction list contains "run yarn confirm before pushing / finishing / proceeding", phrased several ways, across 6+ jay sessions and 1 wix session. It also surfaced a second repeated rule that DL#01 hadn't flagged: **"don't commit until I review"** (wix-vmr-repo ×4, jay ×2, dev-machine).
+- **Criterion 3b (papercuts found), partly met:**
+  - ✅ **Cold-worktree installs and builds:** `cold_start` is #1 by sessions affected (61 sessions).
+  - ✅ **`yarn install`:** #5 by time (31m, 9 sessions).
+  - ✅ **"Run yarn confirm":** found as corrections (7c), and `yarn confirm` as a slow command.
+  - ⚠️ **`find /` scans:** they exist (118s and 120s, 2 sessions), but at ~4 minutes total they rank around #22–26 by time. Reading digests made them look bigger than they are.
+  - ⚠️ **The node_modules symlink workaround:** it costs no time, so no friction kind sees it. The new **recurring commands** view finds it (`ln -sfn <path>`, 4 sessions), below the top 25. The same view surfaced papercuts DL#01 missed: `npx prettier --write` (30 sessions), `npm config get registry` (15), `pkill -f` (14, dev-server contention), `mcp-s-cli check-auth` (11, auth).
+  - ⚠️ **Laptop registry errors:** only one network error remains in the data (`npm error network … proxy`). The rest of DL#01's registry pain is older than the current retention window.
+- **Interview dry run:** the top 10 laptop sessions over 20 agent-minutes are estimated at ~5.1M input tokens. **Criterion 10 (calibration) has not run yet:** it needs the user's go-ahead on token spend.
+
+**Deviations:**
+- **`commands` record field** (new; extractor v4–5): normalized signatures of every unclassified command segment. It catches fast, repeated workarounds that have no time cost. It's needed for criterion 3b and wasn't in the schema.
+- **`extractor_version`** (new): records made by older rules are re-extracted automatically by `--all`, keeping their summaries. Six rule changes happened during implementation; without it, each would have needed a manual re-run.
+- **`--force-summary`** (new): regenerates summaries after a change to the summary prompt.
+- **Correction candidates are every short follow-up prompt** (sampled to 40), not cue-word matches. Real corrections are often plain questions ("did you run yarn confirm?"), and cue words found none of the 5 known ones.
+- **Contention needs strong signals.** A Bash tool timeout ("Command timed out after 2m") counts as a slow command or wide search, and safety-check denials count as rejections (E). Generic "timed out" and ".lock" matched unrelated output.
+- **Heredoc bodies are collapsed** before segmenting, and a wide search is named after its `find` segment.
+- **Remote backfill uses `~/.marple/plugin-root`**, written by the extractor, instead of an installed `marple-backfill` script. It's simpler, and it follows the plugin wherever it's installed.
+- **`src/show.ts`** (new): a condensed session timeline with `--grep` windows for the skill's deep dives. Reading raw transcripts of up to 45 MB isn't practical.
+- **Interview without `--yes` is a dry run**, not an interactive prompt. The skill relays the estimate to the user and reruns with `--yes`.
+- **The interview model defaults to `sonnet`** (`config.interview.model`), with no tools.
+
+**Claims falsified:**
+- "Corrections can be found by cue words" (DL#02 Q10, first proposal): ✅ falsified on real data. Fixed as above.
+- "Signatures from the first command of a pipeline": falsified. Agents write multi-line scripts. Fixed by dominant-segment selection.

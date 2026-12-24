@@ -36,6 +36,7 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
    - time shares
    - two papercut rankings (by total time, and by sessions affected)
    - human-correction summaries
+   - recurring commands
    - friction by category
    - outlier sessions
    - warnings
@@ -51,6 +52,7 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
      Confirm the actual cause: a flaky test, a missing doc, a cold cache, a slow tool, or the agent's own habit. Sessions synced from another machine have no local transcript; say so instead of guessing.
    - Assign a category from the taxonomy below, and estimate its share of agent time from the table numbers.
    - Propose the fix in this order of preference: **validation** (a check that catches it early) → **documentation** (CLAUDE.md, a guide) → **new tooling**.
+   - **Recurring commands** (the table of commands seen in 3 or more sessions): look for workarounds the agents keep rediscovering, such as a symlink, an auth check, a registry lookup or killing a stale server. Each one is a script, a doc line or a fix waiting to happen, even though no single run was slow.
    - **Human corrections:** cluster the correction summaries by meaning across sessions. A rule the human repeated in 3 or more sessions is a papercut, and its fix is usually a hook, a check or a CLAUDE.md line.
    - `cold_start` and `ask_user` are overlays. Report them, but don't add their time to totals.
 
