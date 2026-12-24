@@ -493,3 +493,23 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 - **The interview as an opt-in backfill, rather than in the hook.** It's calibrated once on known sessions before it becomes automatic, and its token cost is shown up front. The cost is that backfill interviews run with a cold cache, so they're the most expensive way to ask.
 - **Deterministic aggregator plus a Claude skill, rather than Claude computing the KPIs.** Numbers stay reproducible and testable. Claude adds interpretation and evidence.
 - **A generated summary, rather than raw titles or prompts, or no text at all.** Reports can still say "what was this session" without storing anything the user typed. The costs: one small model call per session (its tokens are recorded), a dependency on the `claude` CLI, and summaries that can be vague or wrong. Hence the 25-word cap and the fixed instruction.
+
+## Implementation Results
+
+### Phase 0: assumptions resolved (2026-12-24)
+
+| Claim | Result | How |
+|---|---|---|
+| Plugin layout: `.claude-plugin/plugin.json`, `hooks/hooks.json`, `skills/<name>/SKILL.md` | ✅ | A probe plugin loaded with `claude --plugin-dir`. Its skill is listed as `<plugin>:report`, and its `SessionEnd` hook ran. |
+| `${CLAUDE_PLUGIN_ROOT}` is expanded in hook commands and set in the hook's env | ✅ | Probe hook logged it |
+| A plugin `SessionEnd` hook gets the same stdin as a settings hook | ✅ | The probe log has `session_id`, `transcript_path`, `cwd` and `reason` |
+| `node` / `claude` on the hook's `PATH` | ⚠️ Partly | Present in a laptop shell session and in coderplex (tmux) sessions on Coder. **Missing** for the `agentapi`-launched Claude on Coder, whose PATH has `~/.local/bin` but no fnm. So the fallback list in `session-end.sh` is required, and `claude` resolves through `~/.local/bin/claude`. |
+| The summary call can stay under 5k input tokens | ✅ | `--system-prompt … --tools "" --strict-mcp-config --disable-slash-commands --setting-sources ""` gave **707 input, 67 output** tokens in 3s, against ~27k with defaults. `--bare` isn't usable, because it requires `ANTHROPIC_API_KEY` auth. |
+| Resuming an interactive session by id from another directory | ✅ | `claude -p --resume 3af3e1b7… --fork-session --no-session-persistence` (an `entrypoint: cli` session), run from the scratchpad |
+| `coder ssh` without `-t` passes binary tar streams | ✅ | A 200 KB random file through `coder ssh … tar -czf - | tar -xzf -` came through with a matching sha256 |
+
+**Findings:**
+- `claude -p` without stdin waits 3s and warns ("no stdin data received"). Every spawned call must redirect stdin (`< /dev/null` or the digest).
+- `claude -p` sessions are recorded with `entrypoint: "sdk-cli"`, interactive sessions with `"cli"`, SDK jobs with `"sdk-ts"`, and the desktop app with `"claude-desktop"`. So `is_interactive` = entrypoint is `cli` or `claude-desktop`.
+
+**Claims falsified:** none. The PATH claim was ⚠️ assumed, and it turned out to need its fallback.
