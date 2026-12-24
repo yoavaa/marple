@@ -16,7 +16,7 @@ import { summarize, withCorrectionFriction } from "./summary.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
 // Bump when extraction rules change: older records are re-extracted by --all (summaries are kept).
-export const EXTRACTOR_VERSION = 2;
+export const EXTRACTOR_VERSION = 3;
 
 export interface HookInput {
   session_id: string;

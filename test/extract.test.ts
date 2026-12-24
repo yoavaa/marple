@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { T, richSession, workspace } from "./fixtures.ts";
 import { extractSession, backfill } from "../src/extract.ts";
-import { normalizeCmd, normalizeError, Classifier, errorCategory, segments } from "../src/friction.ts";
+import { normalizeCmd, normalizeError, Classifier, errorCategory, segments, wideSearchSegment } from "../src/friction.ts";
 import { projectOf, repoFromRemote } from "../src/context.ts";
 import type { SessionRecord } from "../src/types.ts";
 
@@ -28,6 +28,11 @@ test("normalizeCmd groups the same papercut across worktrees", () => {
   // scripts: noise segments (cd/echo/loops/assignments) are skipped, the build/test segment wins
   assert.equal(normalizeCmd('cd /r\necho "=== a ==="; bazel build //jay/jay-ci:all 2>&1 | tail -5'), "bazel build <path>");
   assert.equal(normalizeCmd("gh pr checks 35448 --watch"), "gh pr checks <n> --watch");
+});
+
+test("heredoc bodies are not commands; wide-search signature is the find segment", () => {
+  assert.deepEqual(segments("python3 - <<'EOF'\nimport re\nopen(p).write(s)\nEOF\nyarn build"), ["python3 - <<heredoc", "yarn build"]);
+  assert.equal(normalizeCmd(wideSearchSegment("cd /w; ls node_modules/@wix | head; find / -maxdepth 6 -name x 2>/dev/null")!), "find <path> -maxdepth <n> -name x");
 });
 
 test("segments drops noise and keeps quoted pipes together", () => {

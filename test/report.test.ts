@@ -26,7 +26,7 @@ function rec(o: {
     transcript_path: `/t/${id}.jsonl`,
     extracted_at: "2026-12-24T00:00:00Z",
     transcript_mtime: 0,
-    extractor_version: 2,
+    extractor_version: 3,
     source: "backfill",
     synced_from: null,
     end_reasons: [],

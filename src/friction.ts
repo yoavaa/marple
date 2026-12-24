@@ -47,7 +47,9 @@ export class Classifier {
 
 // Scripts like "cd x\necho '== a =='; gh pr view 1 | head" → segments, noise (cd/echo/loops/assignments) dropped.
 export function segments(cmd: string): string[] {
-  let c = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "<str>");
+  // Heredoc bodies are data (python scripts, commit messages), not commands.
+  let c = cmd.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, "<<heredoc");
+  c = c.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "<str>");
   for (let i = 0; i < 3; i++) c = c.replace(/\$\([^()]*\)|`[^`]*`/g, "<sub>");
   return c
     .split(/\n|&&|\|\||;|\|/)
@@ -114,10 +116,15 @@ export function isContention(text: string): boolean {
   return CONTENTION.test(text);
 }
 
+const WIDE = (c: string) => /^find\s+(\/|~|\$HOME)(\s|$)/.test(c) || /^(grep|rg)\s+(-\w*r\w*\s+)?.*\s(\/|~|\$HOME)\/?$/.test(c);
+
+// The filesystem-wide find/grep segment of a script, if any (its signature names the papercut).
+export function wideSearchSegment(cmd: string): string | null {
+  return segments(stripPrefixes(cmd)).find(WIDE) ?? null;
+}
+
 export function isWideSearch(cmd: string): boolean {
-  return segments(stripPrefixes(cmd)).some(
-    (c) => /^find\s+(\/|~|\$HOME)(\s|$)/.test(c) || /^(grep|rg)\s+(-\w*r\w*\s+)?.*\s(\/|~|\$HOME)\/?$/.test(c),
-  );
+  return wideSearchSegment(cmd) !== null;
 }
 
 export const CORRECTION_CUES =

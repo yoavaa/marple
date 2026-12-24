@@ -15,6 +15,7 @@ import {
   normalizeError,
   segmentSignatures,
   TOOL_TIMEOUT,
+  wideSearchSegment,
 } from "./friction.ts";
 
 export const USER_WAIT_S = 900;
@@ -207,7 +208,8 @@ export class SessionAccumulator {
     }
     const isBash = p.name === "Bash";
     const cls = isBash ? this.classifier.classify(p.cmd) : null;
-    const sig = isBash ? normalizeCmd(p.cmd, this.classifier) : "";
+    const wide = isBash ? wideSearchSegment(p.cmd) : null;
+    const sig = isBash ? normalizeCmd(wide ?? p.cmd, this.classifier) : "";
     // Subagent shell time runs inside a main-thread Task call: counting it again would exceed agent time.
     if (isBash && cls && !p.sub) {
       this.bashS[cls] += dur;
