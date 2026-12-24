@@ -9,6 +9,7 @@ const DEFAULT_CLASSIFY: Record<Exclude<BashClass, "other" | "explore">, RegExp[]
 };
 const NOISE =
   /^(cd|echo|printf|export|source|set|unset|true|false|:|#|for|while|until|if|fi|do|done|then|else|elif|case|esac|\[|\[\[|local|return|exit|break|continue|wait|mkdir|sleep\s+[0-4](\s|$))(\s|$)|^[A-Za-z_]\w*=/;
+const FILTERS = /^(cut|uniq|awk|tr|base64|xargs|tee|printf|sort|column|fold|nl|paste|[}\])]|python3? -( |$)|node -e|jq)\b|^[}\])]/;
 const EXPLORE = /^\s*(grep|rg|find|ls|cat|sed -n|head|tail|wc|tree|git (log|show|diff|status|blame))\b/;
 
 // Leading `cd x &&`, `export A=b;`, `A=b ` prefixes carry no signal and make every worktree unique.
@@ -157,7 +158,8 @@ export class FrictionAccumulator {
 // which surfaces fast workarounds agents keep rediscovering (no time cost, so no friction event).
 export function segmentSignatures(cmd: string, classifier: Classifier): string[] {
   return segments(stripPrefixes(cmd))
-    .filter((seg) => classifier.classifySegment(seg) !== "ci" && !EXPLORE.test(seg))
+    // test/build/install/ci already surface as timed friction; this view is for everything else.
+    .filter((seg) => classifier.classifySegment(seg) === null && !EXPLORE.test(seg) && !FILTERS.test(seg))
     .map((seg) => normalizeCmd(seg, classifier))
     .filter((sig) => sig !== "<empty>");
 }

@@ -94,6 +94,7 @@ test("rich session: every extraction rule", async () => {
   assert.deepEqual(fr(r, "wide_search").map((f) => [f.sig, f.s]).sort(), [["find <path> -name <path>", 118], ["find <path> -name <str> (timed out)", 120]]);
   assert.equal(fr(r, "contention").length, 1, "only EADDRINUSE; a tool timeout is not contention");
   assert.ok(r.commands["ln -s $<path>"], `workaround recorded: ${JSON.stringify(r.commands)}`);
+  assert.equal(r.commands["yarn vitest run <path>"], undefined, "timed classes are not repeated here");
   assert.deepEqual(fr(r, "ci_wait").map((f) => [f.sig, f.s]), [["gh pr checks <n> --watch", 300]]);
   assert.deepEqual(fr(r, "error").map((f) => f.cat).sort(), ["B", "E"], "registry error is B, a rejected tool use is E");
   assert.equal(fr(r, "contention")[0].cat, "K");
