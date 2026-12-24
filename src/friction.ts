@@ -51,7 +51,7 @@ export function segments(cmd: string): string[] {
   for (let i = 0; i < 3; i++) c = c.replace(/\$\([^()]*\)|`[^`]*`/g, "<sub>");
   return c
     .split(/\n|&&|\|\||;|\|/)
-    .map((x) => x.trim().replace(/^(do|then|else)\s+/, "").replace(/\\$/, "").trim())
+    .map((x) => x.trim().replace(/^(do|then|else)\s+/, "").replace(/^\(+|\)+$/g, "").replace(/\\$/, "").trim())
     .filter((x) => x && !NOISE.test(x));
 }
 
@@ -106,7 +106,10 @@ export function errorCategory(sig: string): Category {
   return "B";
 }
 
-const CONTENTION = /eaddrinuse|address already in use|port \S+ (is )?(already )?in use|\.lock\b|lock file|timed? ?out|timeout of \S+ exceeded/i;
+// Strong signals only: generic "timed out" / ".lock" text matched unrelated output on real data.
+const CONTENTION =
+  /eaddrinuse|address already in use|port \d+ (is )?(already )?(in use|taken)|(unable to|could not|failed to) (acquire|obtain|get) (the )?\S*\s?lock|another \S+ process (is )?(already )?running|database is locked/i;
+export const TOOL_TIMEOUT = /^\s*command timed out after/im;
 export function isContention(text: string): boolean {
   return CONTENTION.test(text);
 }
@@ -141,4 +144,13 @@ export class FrictionAccumulator {
       .map((g) => ({ ...g, s: Math.round(g.s) }))
       .sort((a, b) => b.s - a.s || b.n - a.n);
   }
+}
+
+// Every meaningful segment of a command, normalized: feeds the cross-session "recurring commands" view,
+// which surfaces fast workarounds agents keep rediscovering (no time cost, so no friction event).
+export function segmentSignatures(cmd: string, classifier: Classifier): string[] {
+  return segments(stripPrefixes(cmd))
+    .filter((seg) => classifier.classifySegment(seg) !== "ci" && !EXPLORE.test(seg))
+    .map((seg) => normalizeCmd(seg, classifier))
+    .filter((sig) => sig !== "<empty>");
 }

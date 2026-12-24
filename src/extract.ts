@@ -15,6 +15,9 @@ import { ensureDirs, hookInputsDir, isMain, loadConfig, log, marpleHome, project
 import { summarize, withCorrectionFriction } from "./summary.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
+// Bump when extraction rules change: older records are re-extracted by --all (summaries are kept).
+export const EXTRACTOR_VERSION = 2;
+
 export interface HookInput {
   session_id: string;
   transcript_path: string;
@@ -61,6 +64,7 @@ export async function extractSession(
     transcript_path: transcriptPath,
     extracted_at: new Date().toISOString(),
     transcript_mtime: mtime,
+    extractor_version: EXTRACTOR_VERSION,
     source: opts.hook ? "hook" : (existing?.source ?? "backfill"),
     synced_from: null,
     end_reasons: endReasons,
@@ -142,7 +146,11 @@ export async function backfill(opts: {
     say(`\rmarple: extracting ${i + 1}/${all.length}`);
     try {
       const existing = readRecord(basename(t, ".jsonl"));
-      const stale = !existing || existing.transcript_mtime < transcriptMtime(t) || !!opts.forceSummary;
+      const stale =
+        !existing ||
+        existing.transcript_mtime < transcriptMtime(t) ||
+        existing.extractor_version !== EXTRACTOR_VERSION ||
+        !!opts.forceSummary;
       const needsSummary = opts.withSummary && existing && !existing.summary && worthSummarizing(existing);
       if (!stale && !needsSummary) {
         stats.fresh++;

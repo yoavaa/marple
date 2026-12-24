@@ -100,6 +100,7 @@ export interface ReportData {
   papercuts_by_time: Papercut[];
   papercuts_by_sessions: Papercut[];
   corrections: { summary: string; cat: Category; n: number; sessions: number; projects: string[] }[];
+  recurring_commands: { sig: string; sessions: number; runs: number; projects: string[]; examples: string[] }[];
   categories: { project: string; env: string; by_cat: Partial<Record<Category, { min: number; sessions: number }>> }[];
   outliers: { by_agent_h_per_pr: Outlier[]; by_input_per_pr: Outlier[]; by_friction: Outlier[] };
   interviews: { session_id: string; project: string; outcome: string; blockers: { summary: string; cat: Category; minutes_lost: number }[]; one_fix: string }[];
@@ -220,6 +221,27 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
     .map((p) => ({ summary: p.sig, cat: p.cat, n: p.n, sessions: p.sessions, projects: p.projects }))
     .sort((a, b) => b.sessions - a.sessions || b.n - a.n);
 
+  // Commands that keep coming back across sessions: candidates for a script, a doc line or a fix
+  // (e.g. a workaround every new worktree needs). Plain VCS/inspection commands are noise here.
+  const common = /^(git|gh|ls|cat|echo|pwd|head|tail|grep|rg|find|sed|wc|sort|cd|cp|mv|rm|mkdir|touch|chmod|sleep|date|which|node -e|python3 -c|curl|jq|true)\b/;
+  const rc = new Map<string, { sig: string; sessions: number; runs: number; projects: Set<string>; examples: string[] }>();
+  for (const r of rs) {
+    for (const [sig, runs] of Object.entries(r.commands ?? {})) {
+      if (common.test(sig)) continue;
+      const e = rc.get(sig) ?? { sig, sessions: 0, runs: 0, projects: new Set<string>(), examples: [] };
+      e.sessions++;
+      e.runs += runs;
+      e.projects.add(r.context.project);
+      if (e.examples.length < 3) e.examples.push(r.session_id);
+      rc.set(sig, e);
+    }
+  }
+  const recurring_commands = [...rc.values()]
+    .filter((e) => e.sessions >= 3)
+    .sort((a, b) => b.sessions - a.sessions || b.runs - a.runs)
+    .slice(0, top)
+    .map((e) => ({ ...e, projects: [...e.projects].sort() }));
+
   const categories = [...groups.entries()].map(([k, g]) => {
     const [project, env] = k.split("\u0000");
     const by: Partial<Record<Category, { min: number; sessions: number }>> = {};
@@ -262,6 +284,7 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
     papercuts_by_time: byTime,
     papercuts_by_sessions: bySessions,
     corrections,
+    recurring_commands,
     categories,
     outliers: {
       by_agent_h_per_pr: ranked((r) => r.time.agent_s / deliverables(r)),
@@ -324,6 +347,9 @@ export function renderMarkdown(d: ReportData): string {
   L.push("", "## Human corrections (generated summaries; cluster these)", "");
   if (!d.corrections.length) L.push("(none recorded)");
   for (const c of d.corrections) L.push(`- [${c.cat}] ${c.summary} (×${c.n}, ${c.sessions} sessions: ${c.projects.join(", ")})`);
+  L.push("", "## Recurring commands (≥ 3 sessions; scripts, docs or fixes waiting to happen)", "");
+  if (!d.recurring_commands.length) L.push("(none)");
+  for (const c of d.recurring_commands) L.push(`- \`${cell(c.sig)}\`: ${c.sessions} sessions, ${c.runs} runs (${c.projects.join(", ")}) e.g. ${c.examples.map(short).join(" ")}`);
   L.push("", "## Friction by category (minutes · sessions; excludes cold_start and ask_user)", "");
   const cats: Category[] = ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "I"];
   L.push(`| project | env | ${cats.join(" | ")} |`);

@@ -13,10 +13,13 @@ import {
   isWideSearch,
   normalizeCmd,
   normalizeError,
+  segmentSignatures,
+  TOOL_TIMEOUT,
 } from "./friction.ts";
 
 export const USER_WAIT_S = 900;
-const REJECTED = /user doesn'?t want to proceed|tool use was rejected|user rejected/i; // a single tool call longer than this is a user/permission wait
+const REJECTED = /user doesn'?t want to proceed|tool use was rejected|user rejected|permission for this command was denied/i;
+const MAX_COMMAND_SIGS = 80; // a single tool call longer than this is a user/permission wait
 const ACTIVE_GAP_CAP_S = 600;
 const SLOW_CMD_S = 30;
 const RERUN_WINDOW_S = 600;
@@ -99,6 +102,7 @@ export class SessionAccumulator {
   edits = 0;
   lastRun = new Map<string, { t: number; edits: number }>();
   coldStartS = 0;
+  commands = new Map<string, number>();
   afterInterrupt = false;
   subagents = 0;
   unknownTypes: Record<string, number> = {};
@@ -221,7 +225,12 @@ export class SessionAccumulator {
       rerun = !!prev && p.t - prev.t < RERUN_WINDOW_S && prev.edits === this.edits;
       this.lastRun.set(key, { t: p.t, edits: this.edits });
     }
-    if (isError && REJECTED.test(out)) {
+    const timedOut = isError && isBash && TOOL_TIMEOUT.test(out);
+    if (timedOut && cls) {
+      // The Bash tool's own timeout: the command was slow, not broken.
+      if (isWideSearch(p.cmd) || cls === "explore") this.friction.add("wide_search", `${sig} (timed out)`, "C", dur);
+      else this.friction.add("slow_cmd", `${sig} (timed out)`, classCategory(cls), dur);
+    } else if (isError && REJECTED.test(out)) {
       this.friction.add("error", "tool use rejected by the user", "E", dur);
     } else if (isError) {
       const esig = normalizeError(out);
@@ -236,6 +245,7 @@ export class SessionAccumulator {
       else if (dur > SLOW_CMD_S) this.friction.add("slow_cmd", sig, classCategory(cls), dur);
     }
     if (!isBash || !cls) return;
+    if (!p.sub) for (const seg of segmentSignatures(p.cmd, this.classifier)) this.commands.set(seg, (this.commands.get(seg) ?? 0) + 1);
     if (this.edits === 0 && (cls === "install" || cls === "build")) this.coldStartS += dur;
   }
 
@@ -299,7 +309,7 @@ export class SessionAccumulator {
   }
 
   // The transcript-derived part of a SessionRecord.
-  finish(): Omit<SessionRecord, "schema" | "session_id" | "transcript_path" | "extracted_at" | "transcript_mtime" |
+  finish(): Omit<SessionRecord, "schema" | "session_id" | "transcript_path" | "extracted_at" | "transcript_mtime" | "extractor_version" |
     "source" | "synced_from" | "end_reasons" | "context" | "summary" | "corrections" | "interview" | "bad_lines"> {
     if (this.coldStartS > 0) this.friction.add("cold_start", "install/build before first edit", "A", this.coldStartS);
     const friction: FrictionEvent[] = this.friction.list();
@@ -339,6 +349,7 @@ export class SessionAccumulator {
       },
       output: { prs: [...this.prs.values()], files_edited: this.files.size, subagents: this.subagents },
       friction,
+      commands: Object.fromEntries([...this.commands.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_COMMAND_SIGS)),
       unknown_types: this.unknownTypes,
     };
   }

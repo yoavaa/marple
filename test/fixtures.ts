@@ -165,6 +165,8 @@ export function richSession(): { main: T; sub: T } {
     .bash("yarn dev", 2, { error: true, out: "Error: listen EADDRINUSE: address already in use :::4000" })
     .bash("rm -rf dist", 1, { error: true, out: "The user doesn't want to proceed with this tool use. The tool use was rejected" })
     .bash("sed -n 1,5p big.log", 241 * 60) // user away: outlier, excluded from time
+    .bash("find / -name '*.pem'", 120, { error: true, out: "Command timed out after 2m 0.0s" }) // tool timeout: slow, not broken
+    .bash("R=$PWD\nln -s $R/node_modules sub/node_modules && yarn tsc", 2) // fast workaround: recorded in commands
     .tool("AskUserQuestion", { questions: [] }, 2000)
     .human("[Request interrupted by user]")
     .human("no, you forgot again: run yarn confirm before you push")

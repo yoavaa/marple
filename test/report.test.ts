@@ -17,6 +17,7 @@ function rec(o: {
   bash?: Partial<SessionRecord["tools"]["bash_s"]>;
   start?: string;
   summary?: string;
+  commands?: Record<string, number>;
 }): SessionRecord {
   const id = `${String(++n).padStart(8, "0")}-0000-4000-8000-000000000000`;
   return {
@@ -25,6 +26,7 @@ function rec(o: {
     transcript_path: `/t/${id}.jsonl`,
     extracted_at: "2026-12-24T00:00:00Z",
     transcript_mtime: 0,
+    extractor_version: 2,
     source: "backfill",
     synced_from: null,
     end_reasons: [],
@@ -45,6 +47,7 @@ function rec(o: {
     },
     output: { prs: Array.from({ length: o.prs ?? 0 }, (_, i) => ({ repo: "o/r", number: n * 100 + i })), files_edited: 0, subagents: 0 },
     friction: o.friction ?? [],
+    commands: o.commands ?? {},
     unknown_types: {},
     bad_lines: 0,
   };
@@ -102,4 +105,10 @@ test("filters and markdown", () => {
   assert.match(md, /## KPIs/);
   assert.match(md, /\| jay \| coder \|/);
   assert.match(md, /summaries for 1 sessions used 1k input/);
+});
+
+test("recurring commands: same workaround in 3+ sessions surfaces; plain git is ignored", () => {
+  const ws = { "ln -s $<path> <path>": 1, "git status": 5 };
+  const d = aggregate([rec({ commands: ws }), rec({ commands: ws }), rec({ commands: ws, project: "dm" }), rec({ commands: { "yarn build": 1 } })]);
+  assert.deepEqual(d.recurring_commands.map((c) => [c.sig, c.sessions, c.projects]), [["ln -s $<path> <path>", 3, ["dm", "jay"]]]);
 });

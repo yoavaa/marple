@@ -72,6 +72,7 @@ export interface SessionRecord {
   transcript_path: string;
   extracted_at: string;
   transcript_mtime: number;
+  extractor_version: number;
   source: "hook" | "backfill";
   synced_from: string | null;
   end_reasons: string[];
@@ -107,6 +108,7 @@ export interface SessionRecord {
   };
   output: { prs: { repo: string; number: number }[]; files_edited: number; subagents: number };
   friction: FrictionEvent[];
+  commands: Record<string, number>; // normalized segment signature → runs (main thread, non-explore, non-ci)
   unknown_types: Record<string, number>;
   bad_lines: number;
 }

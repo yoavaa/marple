@@ -69,15 +69,16 @@ test("rich session: every extraction rule", async () => {
   assert.equal(r.is_interactive, true);
   assert.equal(r.bad_lines, 1, "truncated last line is counted, not fatal");
   // tokens: msg_dup once (main+sub), 12 tool messages, msg_sub
-  assert.deepEqual(r.tokens.input, { fresh: 71, cache_read: 25500, cache_write: 100 });
-  assert.equal(r.tokens.output, 297);
+  assert.deepEqual(r.tokens.input, { fresh: 81, cache_read: 29500, cache_write: 100 });
+  assert.equal(r.tokens.output, 337);
   assert.equal(r.time.agent_s, 660);
   assert.deepEqual(r.interaction, { human_prompts: 3, interrupts: 1, ask_user: 1, compactions: 1 });
   assert.deepEqual(r.output.prs, [{ repo: "wix-private/demo", number: 12 }, { repo: "wix-private/other", number: 3 }]);
   assert.equal(r.output.files_edited, 1);
   assert.equal(r.output.subagents, 1);
   assert.equal(r.tools.outliers_over_900s, 1, "241-minute sed is a user wait");
-  assert.deepEqual(r.tools.bash_s, { test: 120, build: 0, install: 120, ci: 300, explore: 118, other: 6 });
+  assert.equal(r.tools.errors, 4);
+  assert.deepEqual(r.tools.bash_s, { test: 120, build: 2, install: 120, ci: 300, explore: 238, other: 6 });
   assert.equal(r.context.project, "demo");
 
   assert.deepEqual(fr(r, "slow_cmd").map((f) => [f.sig, f.cat, f.s]).sort(), [
@@ -85,7 +86,9 @@ test("rich session: every extraction rule", async () => {
     ["yarn vitest run <path>", "A", 80],
   ]);
   assert.deepEqual(fr(r, "rerun").map((f) => [f.sig, f.s]), [["yarn vitest run <path>", 40]]);
-  assert.deepEqual(fr(r, "wide_search").map((f) => [f.sig, f.s]), [["find <path> -name <path>", 118]]);
+  assert.deepEqual(fr(r, "wide_search").map((f) => [f.sig, f.s]).sort(), [["find <path> -name <path>", 118], ["find <path> -name <str> (timed out)", 120]]);
+  assert.equal(fr(r, "contention").length, 1, "only EADDRINUSE; a tool timeout is not contention");
+  assert.ok(r.commands["ln -s $<path>"], `workaround recorded: ${JSON.stringify(r.commands)}`);
   assert.deepEqual(fr(r, "ci_wait").map((f) => [f.sig, f.s]), [["gh pr checks <n> --watch", 300]]);
   assert.deepEqual(fr(r, "error").map((f) => f.cat).sort(), ["B", "E"], "registry error is B, a rejected tool use is E");
   assert.equal(fr(r, "contention")[0].cat, "K");
