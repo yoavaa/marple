@@ -116,5 +116,6 @@ export interface SessionRecord {
 export interface MarpleConfig {
   classify?: Partial<Record<BashClass, string[]>>;
   summary?: { enabled?: boolean; model?: string };
+  interview?: { model?: string };
   remotes?: { name: string; exec: string }[];
 }

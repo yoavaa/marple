@@ -9,7 +9,8 @@ const DEFAULT_CLASSIFY: Record<Exclude<BashClass, "other" | "explore">, RegExp[]
 };
 const NOISE =
   /^(cd|echo|printf|export|source|set|unset|true|false|:|#|for|while|until|if|fi|do|done|then|else|elif|case|esac|\[|\[\[|local|return|exit|break|continue|wait|mkdir|sleep\s+[0-4](\s|$))(\s|$)|^[A-Za-z_]\w*=/;
-const FILTERS = /^(cut|uniq|awk|tr|base64|xargs|tee|printf|sort|column|fold|nl|paste|[}\])]|python3? -( |$)|node -e|jq)\b|^[}\])]/;
+const FILTERS =
+  /^(?:(?:cut|uniq|awk|tr|base64|xargs|tee|printf|sort|column|fold|nl|paste|jq)(?=\s|$)|python3? (?:-i )?-[ci]?(?=\s|$)|node -[ep](?=\s|$)|[{}\])<]|eof$)/;
 const EXPLORE = /^\s*(grep|rg|find|ls|cat|sed -n|head|tail|wc|tree|git (log|show|diff|status|blame))\b/;
 
 // Leading `cd x &&`, `export A=b;`, `A=b ` prefixes carry no signal and make every worktree unique.

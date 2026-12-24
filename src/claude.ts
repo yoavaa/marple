@@ -31,7 +31,7 @@ interface ClaudeJson {
   usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 }
 
-export function runClaude(args: string[], stdin: string, timeoutMs: number): Promise<ClaudeResult> {
+export function runClaude(args: string[], stdin: string, timeoutMs: number, cwd?: string): Promise<ClaudeResult> {
   const bin = resolveClaude();
   if (!bin) return Promise.reject(new Error("claude CLI not found"));
   return new Promise((resolve, reject) => {
@@ -39,6 +39,7 @@ export function runClaude(args: string[], stdin: string, timeoutMs: number): Pro
     const child = spawn(bin, ["-p", "--no-session-persistence", "--output-format", "json", ...args], {
       env: { ...process.env, MARPLE_DISABLE: "1" },
       stdio: ["pipe", "pipe", "pipe"],
+      cwd,
     });
     let out = "";
     let err = "";

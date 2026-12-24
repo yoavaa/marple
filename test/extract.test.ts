@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { T, richSession, workspace } from "./fixtures.ts";
 import { extractSession, backfill } from "../src/extract.ts";
-import { normalizeCmd, normalizeError, Classifier, errorCategory, segments, wideSearchSegment } from "../src/friction.ts";
+import { normalizeCmd, normalizeError, Classifier, errorCategory, segments, segmentSignatures, wideSearchSegment } from "../src/friction.ts";
 import { projectOf, repoFromRemote } from "../src/context.ts";
 import type { SessionRecord } from "../src/types.ts";
 
@@ -95,6 +95,7 @@ test("rich session: every extraction rule", async () => {
   assert.equal(fr(r, "contention").length, 1, "only EADDRINUSE; a tool timeout is not contention");
   assert.ok(r.commands["ln -s $<path>"], `workaround recorded: ${JSON.stringify(r.commands)}`);
   assert.equal(r.commands["yarn vitest run <path>"], undefined, "timed classes are not repeated here");
+  assert.deepEqual(segmentSignatures("python3 - <<'EOF'\nx=1\nEOF\ncut -c1-9 a | uniq -c; npx prettier --write a.ts", new Classifier()), ["npx prettier --write <path>"]);
   assert.deepEqual(fr(r, "ci_wait").map((f) => [f.sig, f.s]), [["gh pr checks <n> --watch", 300]]);
   assert.deepEqual(fr(r, "error").map((f) => f.cat).sort(), ["B", "E"], "registry error is B, a rejected tool use is E");
   assert.equal(fr(r, "contention")[0].cat, "K");
@@ -194,4 +195,46 @@ test("hook input via the CLI: context captured, input consumed, end reasons appe
   assert.equal(r.source, "hook");
   assert.equal(r.context.project, "marple", "git toplevel of the hook cwd (this repo has no remote)");
   assert.ok(r.context.host);
+});
+
+test("interview: dry run by default; --yes stores a structured retro with no tools", async () => {
+  const ws = useWorkspace();
+  mkdirSync(ws.home, { recursive: true });
+  const bin = join(ws.home, "claude");
+  writeFileSync(
+    bin,
+    `#!/bin/bash
+echo "$@" > "${ws.home}/iargs.txt"
+cat > /dev/null
+cat <<'JSON'
+{"is_error":false,"result":"","modelUsage":{"claude-sonnet-5-5":{}},"usage":{"input_tokens":5,"cache_creation_input_tokens":120000,"output_tokens":900},
+ "structured_output":{"outcome":"shipped","blockers":[{"summary":"vitest suite slow on every change","cat":"A","minutes_lost":25,"evidence":"yarn vitest run, 40s x 12"}],
+  "one_fix":"add a fast targeted test script","missing_knowledge":"which tests cover the loader","repeated_rules":["run yarn confirm before pushing"]}}
+JSON
+`,
+  );
+  chmodSync(bin, 0o755);
+  process.env.MARPLE_CLAUDE_BIN = bin;
+  const { main } = richSession();
+  ws.write("-w-demo", "66666666-6666-4666-8666-666666666666", main);
+  await backfill({ config: {}, withSummary: false, quiet: true });
+  const { runInterviews } = await import("../src/interview.ts");
+
+  const dry = await runInterviews({ minAgentMin: 1, max: 5, yes: false, config: {}, quiet: true });
+  assert.equal(dry.dry_run, true);
+  assert.equal(dry.sessions, 1);
+  assert.equal(existsSync(join(ws.home, "iargs.txt")), false, "dry run calls nothing");
+
+  const res = await runInterviews({ minAgentMin: 1, max: 5, yes: true, config: {}, quiet: true });
+  assert.equal(res.interviewed, 1);
+  const r = JSON.parse(readFileSync(join(ws.home, "sessions", "66666666-6666-4666-8666-666666666666.json"), "utf8")) as SessionRecord;
+  assert.equal(r.interview?.outcome, "shipped");
+  assert.equal(r.interview?.blockers[0].cat, "A");
+  assert.deepEqual(r.interview?.tokens, { input: 120005, output: 900 });
+  const args = readFileSync(join(ws.home, "iargs.txt"), "utf8");
+  assert.match(args, /--resume 66666666-6666-4666-8666-666666666666 --fork-session/);
+  assert.match(args, /--tools  --strict-mcp-config/, "no tools for the interview");
+  const again = await runInterviews({ minAgentMin: 1, max: 5, yes: true, config: {}, quiet: true });
+  assert.equal(again.sessions, 0, "already interviewed");
+  delete process.env.MARPLE_CLAUDE_BIN;
 });
