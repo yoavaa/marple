@@ -264,6 +264,8 @@ test("DL#03 auth friction: login commands, auth errors, user ! logins; sandbox d
     .bash("coderplex-ctl setup ask browser --title 'Log in to Wix'", 200) // a rerun of a login wait: still auth, not B
     .bash("npx wix publish", 4, { error: true, out: "Error: 401 Unauthorized - token expired, run wix login" })
     .bash("cat /etc/shadow", 1, { error: true, out: "cat: /etc/shadow: Permission denied" }) // no auth context
+    .bash('grep -n "login" src/auth.ts', 1) // mentions login, is not one
+    .bash("gh api user -q .login", 1)
     .human("<bash-input>wix login</bash-input>")
     .turn(600_000);
   const { record: r } = await extractSession(ws.write("-w-auth", "88888888-8888-4888-8888-888888888888", t));

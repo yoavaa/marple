@@ -174,10 +174,14 @@ const AUTH_CMD =
 const AUTH_STRONG =
   /\b(401|unauthori[sz]ed|not logged in|login required|please (log|sign) ?in|token (has )?expired|expired token|session (has )?expired|invalid (api )?(key|token|credentials)|missing (token|credentials?|api key)|no credentials|authentication (failed|required))\b/i;
 const AUTH_PERMISSION = /\b(403|forbidden|permission denied|access denied|not authori[sz]ed)\b/i;
-const AUTH_CONTEXT = /\b(token|login|log in|credentials?|role|scope|oauth|auth\w*|api key|sso|grant)\b/i;
+const AUTH_CONTEXT = /\b(token|login|log in|credentials?|role|scope|oauth|auth|authenticat\w*|authori[sz]\w*|api key|sso|grant)\b/i;
 
+// Only the command head counts: `grep -n "login" f` or `gh api user -q .login` mention login but aren't one.
+const NOT_AUTH_HEAD = /^(grep|rg|sed|awk|cat|echo|printf|find|head|tail|ls|less|jq|git|gh api|node|python3?|npx \S+ --help)\b/;
 export function authSegment(cmd: string): string | null {
-  return segments(stripPrefixes(cmd)).find((s) => AUTH_CMD.test(s)) ?? null;
+  return (
+    segments(stripPrefixes(cmd)).find((s) => !NOT_AUTH_HEAD.test(s) && AUTH_CMD.test(s.split(/\s+/).slice(0, 4).join(" "))) ?? null
+  );
 }
 
 export function isAuthCommand(cmd: string): boolean {
