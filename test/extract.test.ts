@@ -67,26 +67,26 @@ test("rich session: every extraction rule", async () => {
   assert.equal(r.session_id, "11111111-1111-4111-8111-111111111111");
   assert.equal(r.is_interactive, true);
   assert.equal(r.bad_lines, 1, "truncated last line is counted, not fatal");
-  // tokens: msg_dup once (main+sub), 10 tool messages, msg_sub
-  assert.deepEqual(r.tokens.input, { fresh: 61, cache_read: 21500, cache_write: 100 });
-  assert.equal(r.tokens.output, 257);
+  // tokens: msg_dup once (main+sub), 12 tool messages, msg_sub
+  assert.deepEqual(r.tokens.input, { fresh: 71, cache_read: 25500, cache_write: 100 });
+  assert.equal(r.tokens.output, 297);
   assert.equal(r.time.agent_s, 660);
   assert.deepEqual(r.interaction, { human_prompts: 3, interrupts: 1, ask_user: 1, compactions: 1 });
   assert.deepEqual(r.output.prs, [{ repo: "wix-private/demo", number: 12 }, { repo: "wix-private/other", number: 3 }]);
   assert.equal(r.output.files_edited, 1);
   assert.equal(r.output.subagents, 1);
   assert.equal(r.tools.outliers_over_900s, 1, "241-minute sed is a user wait");
-  assert.deepEqual(r.tools.bash_s, { test: 85, build: 0, install: 120, ci: 300, explore: 118, other: 5 });
+  assert.deepEqual(r.tools.bash_s, { test: 120, build: 0, install: 120, ci: 300, explore: 118, other: 6 });
   assert.equal(r.context.project, "demo");
 
   assert.deepEqual(fr(r, "slow_cmd").map((f) => [f.sig, f.cat, f.s]).sort(), [
     ["yarn install", "A", 120],
-    ["yarn vitest run <path>", "A", 45],
+    ["yarn vitest run <path>", "A", 80],
   ]);
   assert.deepEqual(fr(r, "rerun").map((f) => [f.sig, f.s]), [["yarn vitest run <path>", 40]]);
   assert.deepEqual(fr(r, "wide_search").map((f) => [f.sig, f.s]), [["find <path> -name <path>", 118]]);
   assert.deepEqual(fr(r, "ci_wait").map((f) => [f.sig, f.s]), [["gh pr checks <n> --watch", 300]]);
-  assert.equal(fr(r, "error")[0].cat, "B");
+  assert.deepEqual(fr(r, "error").map((f) => f.cat).sort(), ["B", "E"], "registry error is B, a rejected tool use is E");
   assert.equal(fr(r, "contention")[0].cat, "K");
   assert.deepEqual(fr(r, "ask_user").map((f) => f.s), [900], "user wait capped");
   assert.equal(fr(r, "interrupt")[0].n, 1);

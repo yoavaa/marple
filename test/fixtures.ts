@@ -156,12 +156,14 @@ export function richSession(): { main: T; sub: T } {
     .assistant({ id: "msg_dup" }) // streamed duplicate: counted once
     .bash("cd /w/demo-1a2b3c4d/worktree && yarn install", 120) // cold start + slow install
     .bash("cd /w/demo && yarn vitest run src/a.test.ts 2>&1 | tail -20", 45) // slow test
-    .bash("yarn vitest run src/a.test.ts", 40) // rerun: same sig, no edit in between
+    .bash("cd /w/demo && yarn vitest run src/a.test.ts 2>&1 | tail -20", 40) // rerun: same command, no edit in between
+    .bash("yarn vitest run src/b.test.ts", 35) // same signature, different file: progress, not a rerun
     .tool("Edit", { file_path: "/w/demo/src/loader.ts", old_string: "a", new_string: "b" }, 1)
     .bash("find / -name settings.json 2>/dev/null", 118) // wide search
     .bash("gh pr checks 12 --watch", 300) // CI wait
     .bash("npm publish", 3, { error: true, out: "npm ERR! 404 Not Found - PUT https://registry/@wix%2fpkg" })
     .bash("yarn dev", 2, { error: true, out: "Error: listen EADDRINUSE: address already in use :::4000" })
+    .bash("rm -rf dist", 1, { error: true, out: "The user doesn't want to proceed with this tool use. The tool use was rejected" })
     .bash("sed -n 1,5p big.log", 241 * 60) // user away: outlier, excluded from time
     .tool("AskUserQuestion", { questions: [] }, 2000)
     .human("[Request interrupted by user]")

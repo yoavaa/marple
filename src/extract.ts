@@ -1,8 +1,7 @@
 // CLI: transcript → SessionRecord. Callers: the SessionEnd hook (--hook-input), backfill (--all),
 // the report skill (--all --quiet) and tests (--transcript). See DL#02.
-import { existsSync, readdirSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { SessionAccumulator } from "./metrics.ts";
 import type { Digest } from "./metrics.ts";
@@ -10,7 +9,7 @@ import { Classifier } from "./friction.ts";
 import { captureContext, projectOf } from "./context.ts";
 import { readTranscript, subagentFiles, transcriptMtime, listTranscripts } from "./transcript.ts";
 import type { ReadStats } from "./transcript.ts";
-import { ensureDirs, hookInputsDir, loadConfig, log, projectsDir, readRecord, writeRecord } from "./store.ts";
+import { ensureDirs, hookInputsDir, isMain, loadConfig, log, projectsDir, readRecord, writeRecord } from "./store.ts";
 import { summarize, withCorrectionFriction } from "./summary.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
@@ -40,7 +39,10 @@ export async function extractSession(
 
   let context;
   if (opts.hook) context = captureContext(opts.hook.cwd ?? acc.cwd, acc.version);
-  else if (existing?.context && !existing.synced_from) context = { ...existing.context, claude_version: acc.version };
+  else if (existing?.context && !existing.synced_from) {
+    context = { ...existing.context, claude_version: acc.version };
+    if (!context.repo) context.project = projectOf(null, context.cwd); // naming rules may have improved
+  }
   else context = captureContext(acc.cwd, acc.version);
   if (!context.repo && existing?.context.repo) context = { ...context, repo: existing.context.repo, project: existing.context.project };
   if (!context.repo && !context.cwd) context.project = projectOf(null, acc.cwd);
@@ -191,9 +193,6 @@ async function main(): Promise<void> {
     process.exitCode = 2;
   }
 }
-
-export const isMain = (url: string): boolean =>
-  !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url));
 
 if (isMain(import.meta.url)) {
   main().catch((e: Error) => {

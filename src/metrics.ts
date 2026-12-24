@@ -15,7 +15,8 @@ import {
   normalizeError,
 } from "./friction.ts";
 
-export const USER_WAIT_S = 900; // a single tool call longer than this is a user/permission wait
+export const USER_WAIT_S = 900;
+const REJECTED = /user doesn'?t want to proceed|tool use was rejected|user rejected/i; // a single tool call longer than this is a user/permission wait
 const ACTIVE_GAP_CAP_S = 600;
 const SLOW_CMD_S = 30;
 const RERUN_WINDOW_S = 600;
@@ -39,6 +40,7 @@ interface Pending {
   name: string;
   cmd: string;
   t: number | null;
+  sub: boolean;
 }
 
 const ts = (s: string | undefined): number | null => {
@@ -188,7 +190,8 @@ export class SessionAccumulator {
     const isBash = p.name === "Bash";
     const cls = isBash ? this.classifier.classify(p.cmd) : null;
     const sig = isBash ? normalizeCmd(p.cmd, this.classifier) : "";
-    if (isBash && cls) {
+    // Subagent shell time runs inside a main-thread Task call: counting it again would exceed agent time.
+    if (isBash && cls && !p.sub) {
       this.bashS[cls] += dur;
       if (dur > 0) {
         this.slowest.push({ class: cls, s: Math.round(dur), sig });
@@ -196,13 +199,17 @@ export class SessionAccumulator {
         this.slowest.length = Math.min(this.slowest.length, 10);
       }
     }
+    // A rerun is the exact same command again (not just the same signature: `vitest a.ts` then `vitest b.ts` is progress).
     let rerun = false;
     if (isBash && cls && cls !== "explore" && cls !== "ci" && p.t !== null) {
-      const prev = this.lastRun.get(sig);
+      const key = p.cmd.trim();
+      const prev = this.lastRun.get(key);
       rerun = !!prev && p.t - prev.t < RERUN_WINDOW_S && prev.edits === this.edits;
-      this.lastRun.set(sig, { t: p.t, edits: this.edits });
+      this.lastRun.set(key, { t: p.t, edits: this.edits });
     }
-    if (isError) {
+    if (isError && REJECTED.test(out)) {
+      this.friction.add("error", "tool use rejected by the user", "E", dur);
+    } else if (isError) {
       const esig = normalizeError(out);
       if (isContention(out)) this.friction.add("contention", esig, "K", dur);
       else this.friction.add("error", `${p.name.toLowerCase()}: ${esig}`, errorCategory(esig), dur);
@@ -259,7 +266,7 @@ export class SessionAccumulator {
         const f = input.file_path ?? input.notebook_path;
         if (typeof f === "string") this.files.add(f);
       }
-      this.pending.set(b.id, { name: b.name, cmd: typeof input.command === "string" ? input.command : "", t });
+      this.pending.set(b.id, { name: b.name, cmd: typeof input.command === "string" ? input.command : "", t, sub });
     }
   }
 

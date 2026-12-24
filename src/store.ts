@@ -1,5 +1,6 @@
 // ~/.marple layout: sessions/<id>.json, hook-inputs/, reports/, remotes/, config.json, marple.log.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync, appendFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
@@ -74,3 +75,7 @@ export function listRecords(dir = sessionsDir()): SessionRecord[] {
   }
   return out;
 }
+
+// True when the module at `url` is the script node was started with (import.meta.main needs Node ≥ 24.2).
+export const isMain = (url: string): boolean =>
+  !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url));
