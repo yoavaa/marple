@@ -8,4 +8,4 @@
 ## Core
 | # | Title | Description |
 |---|-------|-------------|
-| 02 | [Release 1: session recorder and reports](02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md) | **[Design]** TypeScript SessionEnd recorder to `~/.marple/sessions/`, plus a report skill (KPIs, papercuts, villains) |
+| 02 | [Release 1: session recorder and reports](02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md) | **[Design]** TypeScript SessionEnd recorder to `~/.marple/sessions/`, plus a report skill (KPIs, papercuts, villains), backfill + optional interview, remote sync |

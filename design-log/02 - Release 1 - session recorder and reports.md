@@ -4,10 +4,12 @@ Status: **Design**, awaiting approval. Builds on DL#01.
 
 ## Decisions for the Implementer (TL;DR)
 
-- **Two parts only:**
+- **Release 1 has these parts:**
   1. A `SessionEnd` hook that writes **one JSON file per session** to `~/.marple/sessions/<session-id>.json`.
-  2. A **`report` skill** (`/marple:report`) that tells Claude how to turn those files into a report, with KPIs, papercuts across all sessions, and outlier villains.
-- **No interview, no sweeper, no dashboard, no network** in release 1.
+  2. **Backfill** (`extract.ts --all`) for missed and historical sessions, with an **optional one-off agent interview** (`--interview`) (Q2).
+  3. **Sync** (`sync.ts`), which pulls records from remote machines (such as the Coder workspace) into the local `sessions/` folder (Q8).
+  4. A **`report` skill** (`/marple:report`) that syncs, then turns the records into a report: KPIs, papercuts across all sessions (including clustered human corrections), and outlier villains.
+- **Not in release 1:** the live per-session interview from the hook, a sweeper, dashboards, and any network access other than the configured remotes.
 - **TypeScript, run directly by Node (≥ 22.18).** No build step, no runtime dependencies, Node built-ins only.
   - ✅ Node runs `.ts` files natively on both machines: v24.22.2 on the laptop and v26.13.1 on Coder (`node t.ts`, 2026-12-24).
   - So the code uses **erasable syntax only**: no `enum`, no `namespace`, no parameter properties, and `import type` for types.
@@ -72,9 +74,27 @@ Null hypothesis for the hook: can the report skill alone parse transcripts on de
    - The call cost ~27k input tokens, almost all of it Claude Code's own system prompt, plus 57 output tokens. Phase 0 tries `--system-prompt` and a tool-less setup to get under 5k.
 2. **Q: Backfill in release 1?**
    **Proposed: yes.** `node src/extract.ts --all` runs the same code over every transcript that has no record or a stale one. It covers the hook's gaps (`kill -9`, SSH drops) and imports existing history on install. The cost is one loop.
+
+   **A (user): yes.** Also, the backfill may run the **agent interview** (DL#01 Q&A) as an optional one-off, with `--all --interview` (see Interview).
+   - It's off by default, because it re-reads each old session's context with a cold cache.
+   - It always shows a token estimate and asks before running.
+   - The live, per-session interview from the hook stays in release 2.
 3. **Q: Python or Node?**
    ~~A: Python. It is present on both target machines.~~
    **A (user decision): TypeScript**, run by Node's built-in type stripping, so there is no build step. ✅ Node ≥ 24 is on both machines, but only through a version manager. Claude Code's native binary does not bundle Node (✅ `claude` is a native binary on both machines), so the hook resolves `node` explicitly (see Hook).
+4. **Q: How is the project identified?**
+   **A:** At hook time, `git -C <cwd> remote get-url origin` becomes `repo` (for example `wix-private/wix-vmr-repo`). If there is no remote, use the git top-level directory name, and if that fails, the `cwd` basename. Backfill can't do this, so it falls back to the project directory name with worktree suffixes stripped.
+5. **Q: How are Bash commands classified?**
+   **A:** Use the default regexes from DL#01 (`test`, `build`, `install`, `ci`, `explore`, `other`). Users can extend them in `~/.marple/config.json` (`{"classify": {"test": ["my-test-cmd"]}}`).
+6. **Q: What about `claude -p` and SDK sessions?**
+   **A:** Record them with `entrypoint` and `is_interactive`. The report excludes them by default.
+7. **Q: Where does the report go?**
+   **A:** To `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`, plus a short summary in chat. HTML or Stash publishing is out of scope.
+8. **Q: What about laptop + Coder in one report?**
+   ~~A: Deferred. Release 1 reports the local `~/.marple`. A user can copy another machine's `sessions/` into `~/.marple/imported/<host>/`, and the aggregator reads both. That's a directory convention, not a feature.~~
+   **A (user): in scope.** The plugin runs on both machines, and each one records its own sessions. When the skill runs on the laptop, it **pulls the remote records and keeps them locally** (see Sync).
+   - Remotes are configured as command prefixes that run a shell on the other machine, for example `~/.coderplex/bin/coder ssh yoav/jay --`.
+   - Session ids are UUIDs, and every record carries `context.host` and `context.env`, so records from different machines can share one `sessions/` folder.
 9. **Q: Why dig into only the top 3 outlier sessions?**
    **A (user):** That's not enough. Also aggregate blockers and slow factors across **all** sessions, to find what kills velocity by a thousand papercuts.
    - The extractor records **friction events** per session (see Friction events).
@@ -85,16 +105,15 @@ Null hypothesis for the hook: can the report skill alone parse transcripts on de
     **Proposed:** keep a normalized fingerprint of each short correction-like prompt: lowercased, numbers and paths stripped, cut to 80 characters, and only for prompts under 200 characters that match correction cues ("no,", "don't", "always", "you forgot", "again", "I told you"). That's enough to group repeats across sessions.
     Open: acceptable alongside Q1?
     Note after Q1's answer: a fingerprint is derived text, so it doesn't sit well with "no raw text". An alternative is to let the summarizer also return up to 3 normalized "rules the human had to repeat", as short abstract phrases like "run lint before push". Cross-session grouping then works on those phrases.
-4. **Q: How is the project identified?**
-   **A:** At hook time, `git -C <cwd> remote get-url origin` becomes `repo` (for example `wix-private/wix-vmr-repo`). If there is no remote, use the git top-level directory name, and if that fails, the `cwd` basename. Backfill can't do this, so it falls back to the project directory name with worktree suffixes stripped.
-5. **Q: How are Bash commands classified?**
-   **A:** Use the default regexes from DL#01 (`test`, `build`, `install`, `ci`, `explore`, `other`). Users can extend them in `~/.marple/config.json` (`{"classify": {"test": ["my-test-cmd"]}}`).
-6. **Q: What about `claude -p` and SDK sessions?**
-   **A:** Record them with `entrypoint` and `is_interactive`. The report excludes them by default.
-7. **Q: Where does the report go?**
-   **A:** To `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`, plus a short summary in chat. HTML or Stash publishing is out of scope.
-8. **Q: What about laptop + Coder in one report?**
-   **A:** Deferred. Release 1 reports the local `~/.marple`. A user can copy another machine's `sessions/` into `~/.marple/imported/<host>/`, and the aggregator reads both. That's a directory convention, not a feature.
+
+    **A (user): keep a summary of each human correction.**
+    - The extractor picks candidate corrections deterministically:
+      - prompts that match correction cues
+      - prompts that follow an interrupt
+      - short prompts right after an agent action that change direction
+    - The same Haiku call that writes the session summary returns one entry per candidate: `{ "summary": "≤15 words, abstract (e.g. 'run yarn confirm before pushing')", "cat": "L|E|D", "is_correction": true|false }`.
+    - Non-corrections are dropped. Only the summaries are stored (`corrections[]`), and each one also becomes a `correction` friction event whose `sig` is the summary.
+    - Matching identical summaries is not enough for grouping across sessions, because the same rule gets phrased differently. So `report.ts` lists every correction summary with its counts, and the skill clusters them semantically in the papercuts lens (for example, "run yarn confirm before push" ×5 across jay sessions).
 
 ## Design
 
@@ -105,6 +124,9 @@ flowchart LR
   X --> T[(transcript + subagents)]
   X --> R[(~/.marple/sessions/ID.json)]
   U[/marple:report/] --> S[skills/report/SKILL.md]
+  S -->|1. pull| Y[src/sync.ts]
+  Y -->|remote cmd: coder ssh …| RM[(remote ~/.marple/sessions)]
+  Y --> R
   S --> A[src/report.ts]
   A --> R
   A -->|KPIs + papercut table| S
@@ -124,7 +146,10 @@ marple/
   src/metrics.ts               # time, tokens, tools, PRs, interaction
   src/friction.ts              # friction events + signature normalization
   src/report.ts                # CLI: records → KPI + papercut tables (md | json)
-  src/summary.ts               # in-memory digest → claude -p haiku → summary.text
+  src/summary.ts               # in-memory digest → claude -p haiku → summary + correction summaries
+  src/interview.ts             # optional backfill interview (resume + fork, JSON schema)
+  src/interview.schema.json    # structured answer the interview must return
+  src/sync.ts                  # CLI: pull records from configured remotes
   src/types.ts                 # SessionRecord v1, FrictionEvent
   skills/report/SKILL.md       # how Claude builds the report
   test/fixtures/*.jsonl        # synthetic transcripts
@@ -183,6 +208,52 @@ After the record is written, `extract.ts` (`src/summary.ts`) does the following:
 - **If the call fails**, it leaves `summary: null` and logs the error. `--all` retries any record whose summary is null, as long as the transcript still exists.
 - **The summary call's own tokens** are kept in `summary.tokens`, so the overhead marple adds is visible in the reports.
 - **Config:** `~/.marple/config.json` `{"summary": {"enabled": true, "model": "haiku"}}`.
+- **Correction summaries come from the same call** (Q10). The digest also carries each candidate correction prompt in memory. The call returns `{ "summary": "...", "corrections": [{ "summary", "cat", "is_correction" }] }`, checked with `--json-schema`.
+
+### Interview (optional, backfill only)
+
+`extract.ts --all --interview [--since D] [--project P] [--min-agent-min 10] [--max N] [--yes]`
+
+1. **Select sessions** that have a transcript and no `interview` yet, and that are interactive and above the agent-time threshold.
+2. **Estimate the cost.** For each session, it's about the last context size from the transcript, read with a cold cache, plus ~1k output. Print the total and the per-project totals, and ask for confirmation unless `--yes` is given. (For example, laptop vmr sessions run 150–320k input tokens each.)
+3. **Run each interview one at a time:**
+   ```bash
+   MARPLE_DISABLE=1 claude -p --resume <id> --fork-session --no-session-persistence \
+     --output-format json --json-schema "$(cat interview.schema.json)" "<fixed retro prompt>"
+   ```
+   ✅ `--resume <id>` works from a different directory (tested 2026-12-24, from the scratchpad), so a deleted worktree `cwd` doesn't block it. ⚠️ Confirmed only for a short `-p` session so far. Phase 0 re-checks an interactive session.
+4. **Store** the result in `interview`, plus the interview's own tokens.
+
+The answer schema, where every field is a generated summary, never a quote:
+
+```jsonc
+{ "outcome": "shipped|partial|abandoned|exploration",
+  "blockers": [ { "summary": "≤20 words", "cat": "A–L", "minutes_lost": 0, "evidence": "≤20 words" } ],  // max 3
+  "one_fix": "≤25 words",
+  "missing_knowledge": "≤25 words",
+  "repeated_rules": [ "≤15 words" ] }
+```
+
+Interview answers are hypotheses (DL#01). The report shows them next to the measured friction, never instead of it.
+
+### Sync (Q8)
+
+`~/.marple/config.json`:
+
+```json
+{ "remotes": [ { "name": "coder-jay", "exec": "~/.coderplex/bin/coder ssh yoav/jay --" } ] }
+```
+
+`node src/sync.ts [--remote NAME] [--backfill]`:
+
+1. **Optionally backfill on the remote first.** With `--backfill`, run `<exec> marple-backfill`, a small script the plugin installs as `~/.marple/bin/marple-backfill`, which locates the plugin's `extract.ts` on that machine and runs `--all`.
+2. **Find what changed.** Run `<exec> sh -c 'cd ~/.marple/sessions && find . -name "*.json" -newer <stamp-or-epoch>'` to list records changed since the last sync.
+3. **Fetch** them as one stream, `<exec> tar -C ~/.marple/sessions -czf - <files>`, and unpack into a temporary folder.
+4. **Validate each record** (schema, and that `session_id` matches the filename). Then move it into the local `~/.marple/sessions/`, adding `"synced_from": "coder-jay"`. If a session id already exists locally with a different host, keep both and log a conflict. That shouldn't happen, since ids are UUIDs.
+5. **Write** `~/.marple/remotes/<name>.stamp` with the remote's time.
+
+- **Only records travel.** Transcripts stay on their machine, so villain and papercut deep dives into Coder sessions run on Coder: the skill runs `<exec> claude -p …` or asks the user. Release 1 reports the gap and doesn't fetch transcripts.
+- ⚠️ This assumes `coder ssh` without `-t` gives clean binary stdin and stdout. ✅ It ran non-interactive heredoc scripts throughout DL#01, but binary tar output hasn't been verified yet (phase 0).
 
 ### Record (schema v1)
 
@@ -193,6 +264,7 @@ After the record is written, `extract.ts` (`src/summary.ts`) does the following:
   "transcript_path": "/Users/yoav/.claude/projects/…/58452b0b-….jsonl",
   "extracted_at": "2026-12-24T09:12:03Z",
   "source": "hook",                  // hook | backfill
+  "synced_from": null,               // remote name when pulled by sync
   "end_reasons": ["prompt_input_exit"],  // appended each time the hook fires
   "context": { "cwd": "…", "repo": "wix-private/wix-vmr-repo", "branch": "fix-x",
                "host": "coder-yoav-jay", "env": "coder", "claude_version": "2.1.358" },
@@ -200,6 +272,8 @@ After the record is written, `extract.ts` (`src/summary.ts`) does the following:
   "summary": { "text": "Fixed a Bazel build broken by stale second-party pins and opened a PR.",
                "model": "claude-haiku-5-5", "tokens": { "input": 4100, "output": 40 },
                "at": "2026-12-24T09:12:09Z" },   // null until generated
+  "corrections": [ { "summary": "run yarn confirm before pushing", "cat": "L", "at": "…" } ],
+  "interview": null,                 // optional backfill interview result (see Interview)
   "time": { "start": "…", "end": "…", "wall_s": 0, "active_s": 0, "agent_s": 0,
             "model_step_median_s": 0 },
   "tokens": { "input": { "fresh": 0, "cache_read": 0, "cache_write": 0 }, "output": 0,
@@ -239,7 +313,7 @@ The extractor emits these deterministically, per session, grouped by `(kind, sig
 | `ci_wait` | `gh pr checks`, `gh run watch`, or `sleep` in a CI-poll loop | F | duration |
 | `compaction` | A `compact_boundary` record | H | 0 (it's counted) |
 | `interrupt` | `[Request interrupted` | E | 0 |
-| `correction` | A short human prompt matching correction cues (Q10) | L / E | 0 |
+| `correction` | A candidate correction prompt (Q10) confirmed by the summary call. `sig` = its generated summary | L / E / D, from the call | 0 |
 | `ask_user` | An AskUserQuestion call | E | the wait |
 | `contention` | `EADDRINUSE`, a port already in use, lock files, test timeouts | K | duration |
 
@@ -263,7 +337,8 @@ The extractor emits these deterministically, per session, grouped by `(kind, sig
 
 `skills/report/SKILL.md`, in outline:
 
-1. Run `node ${CLAUDE_PLUGIN_ROOT}/src/extract.ts --all --quiet` to refresh stale or missing records.
+0. Run `node ${CLAUDE_PLUGIN_ROOT}/src/sync.ts` to pull records from every configured remote. Report any remote that couldn't be reached, and continue.
+1. Run `node ${CLAUDE_PLUGIN_ROOT}/src/extract.ts --all --quiet` to refresh stale or missing records. This never runs the interview; the user asks for that separately.
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/src/report.ts --since <date> [--project X] --format md`. It returns:
    - **KPI table** per project × environment: sessions, deliverables, agent-hours/PR, input and output tokens per PR, input and output tokens per agent-hour, median context.
    - **Time breakdown:** model, test, build, install, ci, explore, other.
@@ -275,6 +350,8 @@ The extractor emits these deterministically, per session, grouped by `(kind, sig
    - Merge signatures that are the same problem.
    - For each surviving papercut, open 2–3 example sessions near the event, confirm the cause, and fix its category.
    - Estimate its share of agent time, and say what would remove it: a validation, a doc, or a tool, in the order the design-log rule prefers.
+   - **Cluster the correction summaries** across sessions, so differently-phrased versions of one rule group together. A rule the human repeated in 3 or more sessions is a papercut, and the fix is usually a hook, a check or a CLAUDE.md line.
+   - Where interviews exist, compare their blockers with the measured friction, and note where they agree and where they don't.
 4. **Villains lens:** for the top 3 outlier sessions, read the transcripts around their slow commands and errors, and name each blocker with evidence.
 5. Write the report using the template, opening with the name note.
 6. Save it to `~/.marple/reports/` and give a 5-line summary in chat.
@@ -320,16 +397,27 @@ Report template:
    - No record contains a raw prompt, title or command line. A test greps the records for the fixtures' prompt strings.
    - The summary call adds no transcript and does not trigger another summary.
    - Its input is under 5k tokens.
+7c. **Corrections.** On the Dec 2026 data, the clustered correction summaries include "run yarn confirm before push" (jay, Coder) at 5 or more occurrences. No raw correction text is stored.
+9. **Sync.**
+   - `sync.ts` against `yoav/jay` pulls every Coder record into the laptop's `sessions/`. A second run with no changes transfers nothing.
+   - A laptop report shows `env = coder` rows next to the laptop rows.
+   - An unreachable remote doesn't fail the report.
+10. **Interview.**
+    - `--interview` shows an estimate and asks before running.
+    - On 10 sessions that DL#01 coded by hand, it stores schema-valid answers.
+    - The top interview blocker matches the hand-coded top blocker in at least 6 of 10. This is the calibration from DL#01; if it fails, the interview is labeled "uncalibrated" in reports.
 8. **Type safety.** `npx tsc --noEmit` passes, and `node --test` runs all tests directly on the `.ts` sources.
 
 ## Scope Pre-mortem (not handled in release 1)
 
 | Gap | Decision |
 |---|---|
-| Agent self-report and the post-session interview | Own DL (release 2). Needs the recursion guard and calibration. |
+| The live post-session interview, run by the hook at every session end | Own DL (release 2). The backfill interview (Q2) proves the prompt, the schema and the calibration first. |
+| Fetching transcripts from remotes, for deep dives into remote sessions | Deferred. Records only; deep dives on remote sessions run on the remote. |
 | Sweeper for idle, killed or disconnected sessions | Own DL. `--all` covers it by hand until then. |
 | CI-gated fix cycles, wall-clock to green PR | Own DL. Needs `gh` and PR timelines. |
-| Merging machines and teams, central store | Deferred. The `imported/<host>/` convention only. |
+| Merging across machines | In scope: Sync (Q8). |
+| Team-wide aggregation and a central store | Deferred. |
 | Reading every transcript in full (digests of all sessions) | Deferred. Papercuts come from deterministic friction events over all sessions, and Claude samples only examples of each. |
 | Semantic friction that has no deterministic signal (wrong theories, design churn: categories D and E) | Partly covered by `correction` and `interrupt` events. Full coverage comes with the self-report (release 2). |
 | HTML or Stash publishing, dashboards | Deferred. |
@@ -345,6 +433,8 @@ Report template:
    - Which `PATH` a hook gets in an interactive session and in a coderplex-launched session, and whether a detached child can find `claude`.
    - The smallest setup for the summary call (a minimal `--system-prompt`, no tools) that gets its input under 5k tokens.
    - Local install with `claude --plugin-dir`.
+   - Resuming an interactive session by id from another directory, for the interview.
+   - Whether `coder ssh` without `-t` passes binary tar streams cleanly, for sync.
 
    Check each with a minimal plugin and the DL#01 test hook.
 1. **Fixtures first.** Synthetic transcripts covering:
@@ -361,7 +451,9 @@ Report template:
 3b. **`summary.ts`.** The digest, the summary call and the retry in `--all`. Includes the no-raw-text test (criterion 7b).
 4. **`report.ts`.** KPI, papercut and category tables in markdown and JSON, with tests. Check criterion 3b on the real data.
 5. **`skills/report/SKILL.md`,** then a live report on the laptop data (criterion 7).
-6. **Coder install** (criterion 6), then append Implementation Results.
+6. **Coder install** (criterion 6).
+7. **`sync.ts` and `marple-backfill`** (criterion 9), then a combined laptop + Coder report.
+8. **`interview.ts`** and its schema (criterion 10), calibrated on the DL#01 sessions. Then append Implementation Results.
 
 ## Examples
 
@@ -377,6 +469,7 @@ node src/extract.ts --transcript "$transcript_path"   # blocks exit, may be cut 
 ```ts
 const deliverables = records.reduce((n, r) => n + Math.max(r.output.prs.length, 1), 0);
 ```
+❌ Count unique PRs per project. Exploration sessions disappear, and a project with no PRs divides by zero.
 ✅ Papercut signatures that match across sessions:
 ```ts
 normalizeCmd("cd /home/coder/.coderplex/sessions/jay-3f2a/worktree && yarn vitest run src/a.test.ts")
@@ -388,12 +481,15 @@ normalizeCmd("cd /home/coder/.coderplex/sessions/jay-3f2a/worktree && yarn vites
 export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "cold_start";
 ```
 ❌ `enum FrictionKind { … }`. Node's type stripping rejects it.
-❌ Count unique PRs per project. Exploration sessions disappear, and a project with no PRs divides by zero.
+✅ Store a correction as its summary: `{ "summary": "run yarn confirm before pushing", "cat": "L" }`
+❌ Store the prompt: `"no!! you forgot again, run yarn confirm before you push"`
 
 ## Trade-offs
 
 - **One file per session rather than a single JSONL log.** Writes are idempotent and atomic, and there are no locks across parallel sessions (K-type contention, DL#01 §5). The cost is many small files, which is fine for thousands of sessions a year.
 - **TypeScript on Node's built-in type stripping, rather than a compiled bundle or Python.** It's the user's language, with types and no build. The costs: it needs Node ≥ 22.18 at a path the hook can find, and it limits us to erasable syntax. The hook logs and skips, rather than failing, when no suitable Node is found.
 - **Deterministic friction events plus Claude sampling, rather than Claude reading every session.** It scales to thousands of sessions and is reproducible, and Claude's attention goes where the numbers point. It misses friction that has no textual signal, until the self-report arrives in release 2.
+- **Sync over a remote-exec command, rather than shared storage or a server.** It works with whatever already reaches the machine (`coder ssh`, `ssh`), and needs no new infrastructure or credentials. The costs: it's pull-only, it needs the laptop to run, and transcripts stay remote.
+- **The interview as an opt-in backfill, rather than in the hook.** It's calibrated once on known sessions before it becomes automatic, and its token cost is shown up front. The cost is that backfill interviews run with a cold cache, so they're the most expensive way to ask.
 - **Deterministic aggregator plus a Claude skill, rather than Claude computing the KPIs.** Numbers stay reproducible and testable. Claude adds interpretation and evidence.
 - **A generated summary, rather than raw titles or prompts, or no text at all.** Reports can still say "what was this session" without storing anything the user typed. The costs: one small model call per session (its tokens are recorded), a dependency on the `claude` CLI, and summaries that can be vague or wrong. Hence the 25-word cap and the fixed instruction.
