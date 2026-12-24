@@ -513,3 +513,32 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 - `claude -p` sessions are recorded with `entrypoint: "sdk-cli"`, interactive sessions with `"cli"`, SDK jobs with `"sdk-ts"`, and the desktop app with `"claude-desktop"`. So `is_interactive` = entrypoint is `cli` or `claude-desktop`.
 
 **Claims falsified:** none. The PATH claim was ⚠️ assumed, and it turned out to need its fallback.
+
+### Phases 1–3: extractor, summary, hook (2026-12-24)
+
+- **Tests: 8/8 passing** (`npm test`), and `tsc --noEmit` is clean. The fixture builder (`test/fixtures.ts`) covers:
+  - every friction kind
+  - repeated PR links
+  - a subagent transcript
+  - a streamed duplicate message id
+  - a 241-minute outlier
+  - a truncated last line
+  - sdk-ts and empty sessions
+  - the Q1 no-raw-text check, using a fake `claude` binary
+- **Criterion 3 (correctness):** passed for every project not hit by retention. A backfill of all 276 laptop transcripts (23s, `--no-summary`), grouped by DL#01's folder map, reproduces the DL#01 laptop numbers exactly for vmr (0.48 agent-hours/PR, 29.7M input/PR), dev-machine (0.27, 11.0M), wix (0.10, 4.1M) and aiditor (0.05, 2.3M).
+  - jay comes out at 0.22 / 16.8M against 0.21 / 16.0M, and website at 0.25 against 0.16. Both have fewer sessions than DL#01 saw: the transcripts were deleted by the 30-day retention between the two runs. The oldest jay transcript is now 11-25, against DL#01's start on 11-24.
+- **Performance:** the largest transcript (45 MB) extracts in 0.46s with 115 MB peak memory.
+- **Criterion 1 (invisible hook):** `session-end.sh` takes 20 ms (5 runs).
+- **Criterion 2 (coverage), with the plugin loaded through `--plugin-dir`:** the hook fired on `/exit` (`prompt_input_exit`), `/clear`, Ctrl+D, SIGHUP, SIGTERM and `claude -p` (`other`).
+  - Sessions that never got a message have **no transcript file at all**, so no record is written. This is expected; the log notes it.
+  - The interactive session got a summary. The `-p` session (`sdk-cli`) got none, as designed (Q6).
+
+**Deviations:**
+- **Friction kinds are mutually exclusive per tool call**, in priority order error > contention > wide_search > ci_wait > rerun > slow_cmd, so friction time can be summed. `cold_start` stays an overlay, and the report must not add it to totals. The design table implied one event per trigger, which double-counted a slow `find` as both `slow_cmd` and `wide_search`.
+- **Command signatures come from the dominant segment of multi-line scripts**: quotes and `$(…)` are collapsed first; `cd`, `echo`, loops and assignments are dropped; and a test, build, install or CI segment wins. Agents write `cd x\necho "== a =="; bazel test …` scripts, so taking the first segment produced `cd <path>` and `echo <str>` papercuts on real data.
+- **`ask_user` time is capped at 900s**, the same as other user waits. Raw waits (64,542s in one vmr session) swamped the papercut ranking.
+- **`sleep N` counts as CI only for N ≥ 5.** Errors mentioning registry or network go to B before the C (not found) check, so a registry 404 is B, as DL#01 coded it.
+- **Coderplex worktree paths on the laptop** are `~/.coderplex/local/sessions/<repo>/<hash>/worktree`. `projectOf` handles both forms.
+- **Summary call:** `--setting-sources ""` plus the minimal flags. Correction summaries are instructed to keep concrete commands, because a first trial produced "pre-push confirmation step" instead of "run yarn confirm".
+
+**Claims falsified:** none.

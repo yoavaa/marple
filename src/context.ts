@@ -23,7 +23,7 @@ export function repoFromRemote(url: string): string | null {
 export function projectOf(repo: string | null, cwd: string | null, toplevel: string | null = null): string {
   if (repo) return repo.split("/").pop() ?? repo;
   if (cwd) {
-    const m = cwd.match(/\/\.coderplex\/sessions\/([^/]+?)(?:-[0-9a-f]{8})?\/(?:[0-9a-f]+\/)?worktree/);
+    const m = cwd.match(/\/\.coderplex\/(?:local\/)?sessions\/([^/]+?)(?:-[0-9a-f]{8})?\/(?:[0-9a-f]+\/)?worktree/);
     if (m) return m[1];
   }
   const base = toplevel ?? cwd;

@@ -54,6 +54,7 @@ test("project and repo naming", () => {
   assert.equal(projectOf("wix-private/wix-vmr-repo", "/x"), "wix-vmr-repo");
   assert.equal(projectOf(null, "/home/coder/.coderplex/sessions/jay-dev-machine/3f2a9c/worktree"), "jay-dev-machine");
   assert.equal(projectOf(null, "/home/coder/.coderplex/sessions/website-1a2b3c4d/worktree"), "website");
+  assert.equal(projectOf(null, "/Users/y/.coderplex/local/sessions/generic/14d6123a/worktree"), "generic");
   assert.equal(projectOf(null, "/Users/y/work/jay/aiditor"), "aiditor");
 });
 
