@@ -8,5 +8,5 @@
 ## Core
 | # | Title | Description |
 |---|-------|-------------|
-| 02 | [Release 1: session recorder and reports](02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md) | **[Implemented]** TypeScript SessionEnd recorder to `~/.marple/sessions/`, plus a report skill (KPIs, papercuts, villains), backfill + optional interview, remote sync |
-| 03 | [Access and login friction](03%20-%20Access%20and%20login%20friction.md) | **[Design]** `auth` friction kind (J), interview `access_issues`, report Access section, `--reinterview` |
+| 02 | [Release 1: session recorder and reports](02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md) | **[Implemented]** ⚠️ Corrected by DL#03 · TypeScript SessionEnd recorder to `~/.marple/sessions/`, plus a report skill (KPIs, papercuts, villains), backfill + optional interview, remote sync |
+| 03 | [Access and login friction](03%20-%20Access%20and%20login%20friction.md) | **[Implemented]** `auth` friction kind (J), interview `access_issues`, report Access section, `--reinterview` |

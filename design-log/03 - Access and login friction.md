@@ -1,6 +1,6 @@
 # DL#03: Access and login friction
 
-Status: **Design**, approved for implementation (user, 2026-12-24). Builds on DL#02.
+Status: **Implemented** (2026-12-24). Builds on DL#02.
 
 ## Decisions for the Implementer (TL;DR)
 
@@ -82,3 +82,28 @@ Null hypothesis: could interviews alone cover this? No. Interviews are opt-in an
 2. Interview schema, prompt and `--reinterview`; report section; tests.
 3. Bump the extractor version, deploy to Coder, re-extract, then check criterion 2.
 4. Re-interview the 10 calibration sessions, then check criterion 3. Append Implementation Results.
+
+## Implementation Results (2026-12-24)
+
+- **Tests:** 17/17 passing, and `tsc --noEmit` is clean. Extractor v9, then v10.
+- **Criterion 1, passed.** The test covers an auth command, a 401 error, a user `!` login, and a rerun of a login wait (→ `auth`, not `rerun`). A sandbox "Permission denied" and `grep -n "login"` / `gh api … .login` are not auth.
+- **Criterion 2, passed.** On the December data, the Access section lists:
+  - `coderplex-ctl setup ask browser`: **29m J** in 1 session. It was a 23m B rerun before.
+  - `mcp-s-cli check-auth`: 8 sessions
+  - `gh auth status`: 7 sessions
+  - user-run logins: `mcp-s-cli login` ×2 and `dpx auth login` ×2. A human had to step in each time.
+  - Three one-off noise lines remain (`bash: v24.<n>`, `npx … --help`, `base64 -d`); the skill's review filters them.
+- **Criterion 3, passed.** The re-interview (10 sessions, 2.25M input and 8k output tokens) reports `access_issues` for `36c3fc89`: "jay-ci gateway (Wix CLI token): account token got an empty 403; a site-scoped token was needed", 60m.
+- **What the interviews found:**
+  - **Access problems in 8 of 10 sessions, ~290 minutes self-reported.**
+  - **A human had to step in for ~144m** (`resolved_by: user`), and **~45m stayed unresolved**.
+  - **Missing permissions on internal services dominate (~205m):** the jay-ci gateway, Wix RBAC and identity, site collaborators, and sandbox reads.
+  - **VPN or dev-registry reachability: ~72m.**
+  - **Expired or missing logins are small** (12m), but they are always fixed by the human.
+- **Finding: interview answers aren't stable across runs.** On the same 10 sessions, the second run scored 3/10 (top blocker by minutes) and 4/10 (any of 3) against hand coding. The first run scored 4/10 and 6/10. The blocker categories moved between runs; for example `07c5a47c` went from D first to B, B, D. ⚠️ **Correction to DL#02 criterion 10:** its 4/10 and 6/10 are one sample from a noisy process, so the "uncalibrated" label stands. Release 2 needs repeated runs, or an aggregate over several sessions, before trusting per-session interview categories.
+
+**Deviations:**
+- `authSegment` matches only the command head (the first 4 tokens, with a not-auth list of heads like grep, sed, cat and gh api), because the first run matched `login` anywhere in a script.
+- `AUTH_CONTEXT` uses `authenticat*` / `authori[sz]*`, not `auth\w*`, which matched "author".
+
+**Claims falsified:** none in DL#03. DL#02 criterion 10's numbers are qualified as above.

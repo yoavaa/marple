@@ -610,3 +610,5 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 - **Release 2 input:** keep the interview opt-in. Revisit the live per-session interview only with a cause/effect rule in the prompt and a re-calibration.
 
 **Claims falsified:** "the interview's top blocker matches hand coding in ≥6/10" (criterion 10). It's 4/10 under the fairest single-blocker reading.
+
+> ⚠️ Correction (DL#03, 2026-12-24): a second interview run on the same 10 sessions scored 3/10 and 4/10. Interview categories vary between runs, so the 4/10 and 6/10 above are a single noisy sample. The "uncalibrated" label stands.
