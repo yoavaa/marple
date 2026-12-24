@@ -58,6 +58,7 @@ export function segments(cmd: string): string[] {
   return c
     .split(/\n|&&|\|\||;|\|/)
     .map((x) => x.trim().replace(/^(do|then|else)\s+/, "").replace(/^\(+|\)+$/g, "").replace(/\\$/, "").trim())
+    .map((x) => stripPrefixes(x))
     .filter((x) => x && !NOISE.test(x));
 }
 

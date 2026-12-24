@@ -29,6 +29,7 @@ test("normalizeCmd groups the same papercut across worktrees", () => {
   assert.equal(normalizeCmd('cd /r\necho "=== a ==="; bazel build //jay/jay-ci:all 2>&1 | tail -5'), "bazel build <path>");
   assert.equal(normalizeCmd("gh pr checks 35448 --watch"), "gh pr checks <n> --watch");
   assert.equal(normalizeCmd("timeout 600 bazel test //jay/...:all --test_output=errors"), "bazel test <path> --test_output=<v>");
+  assert.equal(normalizeCmd("cd /w/fd3be959/worktree; timeout 1500 bazel build //jay/jay-ci/proto/... 2>&1 | tail -4"), "bazel build <path>");
 });
 
 test("heredoc bodies are not commands; wide-search signature is the find segment", () => {
