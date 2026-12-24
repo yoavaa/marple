@@ -1,0 +1,16 @@
+{
+  "name": "marple",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Claude Code plugin: records sessions and builds agent-velocity reports",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
