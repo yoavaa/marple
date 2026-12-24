@@ -53,6 +53,7 @@ test("project and repo naming", () => {
   assert.equal(repoFromRemote("https://github.com/jay-framework/jay"), "jay-framework/jay");
   assert.equal(projectOf("wix-private/wix-vmr-repo", "/x"), "wix-vmr-repo");
   assert.equal(projectOf(null, "/home/coder/.coderplex/sessions/jay-dev-machine/3f2a9c/worktree"), "jay-dev-machine");
+  assert.equal(projectOf(null, "/home/coder/.coderplex/sessions/jay_dev_machine/3c83534c/worktree"), "jay-dev-machine");
   assert.equal(projectOf(null, "/home/coder/.coderplex/sessions/website-1a2b3c4d/worktree"), "website");
   assert.equal(projectOf(null, "/Users/y/.coderplex/local/sessions/generic/14d6123a/worktree"), "generic");
   assert.equal(projectOf(null, "/Users/y/work/jay/aiditor"), "aiditor");
@@ -96,8 +97,8 @@ test("rich session: every extraction rule", async () => {
 
   // digest (memory only) has what the summary needs
   assert.equal(digest.title, "Fix the loader cache");
-  assert.equal(digest.correctionCandidates.length, 1);
-  assert.match(digest.correctionCandidates[0].text, /yarn confirm/);
+  // every short follow-up prompt is a candidate; the summary call decides which are corrections
+  assert.deepEqual(digest.correctionCandidates.map((c) => c.text.slice(0, 20)), ["no, you forgot again", "thanks, ship it"]);
 });
 
 test("non-interactive and empty sessions", async () => {

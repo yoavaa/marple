@@ -43,6 +43,19 @@ interface Pending {
   sub: boolean;
 }
 
+const MAX_CANDIDATES = 40;
+
+// Keep cue-word prompts first, then spread the rest evenly over the session.
+function sampleCandidates<T extends { text: string }>(xs: T[], max: number): T[] {
+  if (xs.length <= max) return xs;
+  const cued = xs.filter((x) => CORRECTION_CUES.test(x.text)).slice(0, max);
+  const rest = xs.filter((x) => !CORRECTION_CUES.test(x.text));
+  const room = max - cued.length;
+  const spread = Array.from({ length: room }, (_, i) => rest[Math.floor((i * rest.length) / room)]);
+  const keep = new Set([...cued, ...spread]);
+  return xs.filter((x) => keep.has(x));
+}
+
 const ts = (s: string | undefined): number | null => {
   if (!s) return null;
   const v = Date.parse(s);
@@ -153,8 +166,9 @@ export class SessionAccumulator {
         } else if (!text.startsWith("<")) {
           this.humanPrompts++;
           if (this.prompts.length < 5) this.prompts.push(text.slice(0, 300));
-          const short = text.length < 300;
-          if (this.humanPrompts > 1 && short && (CORRECTION_CUES.test(text) || this.afterInterrupt)) {
+          // Corrections are often plain questions or imperatives ("did you run yarn confirm?"), so every short
+          // follow-up prompt is a candidate and the summary call decides. Cue words only order the sample.
+          if (this.humanPrompts > 1 && text.length < 400) {
             this.correctionCandidates.push({ text: text.slice(0, 300), at: r.timestamp ?? null });
           }
           this.afterInterrupt = false;
@@ -279,7 +293,7 @@ export class SessionAccumulator {
     return {
       title: this.customTitle ?? this.aiTitle,
       prompts: this.prompts,
-      correctionCandidates: this.correctionCandidates,
+      correctionCandidates: sampleCandidates(this.correctionCandidates, MAX_CANDIDATES),
       fileTypes: [...types].slice(0, 10),
     };
   }

@@ -24,7 +24,7 @@ export function projectOf(repo: string | null, cwd: string | null, toplevel: str
   if (repo) return repo.split("/").pop() ?? repo;
   if (cwd) {
     const m = cwd.match(/\/\.coderplex\/(?:local\/)?sessions\/([^/]+?)(?:-[0-9a-f]{8})?\/(?:[0-9a-f]+\/)?worktree/);
-    if (m) return m[1];
+    if (m) return m[1].replace(/_/g, "-"); // coderplex folder names use _ for - (jay_dev_machine)
   }
   const base = toplevel ?? cwd;
   return base ? basename(base) : "unknown";

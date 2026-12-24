@@ -116,7 +116,12 @@ async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>): Prom
   }));
 }
 
-export async function backfill(opts: { config: MarpleConfig; withSummary: boolean; quiet: boolean }): Promise<Record<string, number>> {
+export async function backfill(opts: {
+  config: MarpleConfig;
+  withSummary: boolean;
+  quiet: boolean;
+  forceSummary?: boolean; // regenerate summaries (e.g. after the summary prompt changed); implies re-extraction
+}): Promise<Record<string, number>> {
   ensureDirs();
   const stats = { hook_inputs: 0, extracted: 0, fresh: 0, summarized: 0, failed: 0 };
   const say = (m: string) => {
@@ -137,13 +142,14 @@ export async function backfill(opts: { config: MarpleConfig; withSummary: boolea
     say(`\rmarple: extracting ${i + 1}/${all.length}`);
     try {
       const existing = readRecord(basename(t, ".jsonl"));
-      const stale = !existing || existing.transcript_mtime < transcriptMtime(t);
+      const stale = !existing || existing.transcript_mtime < transcriptMtime(t) || !!opts.forceSummary;
       const needsSummary = opts.withSummary && existing && !existing.summary && worthSummarizing(existing);
       if (!stale && !needsSummary) {
         stats.fresh++;
         continue;
       }
-      const { record, digest } = await extractSession(t, { config: opts.config });
+      const { record: extracted, digest } = await extractSession(t, { config: opts.config });
+      const record = opts.forceSummary ? { ...extracted, summary: null, corrections: [] } : extracted;
       writeRecord(record);
       if (stale) stats.extracted++;
       if (opts.withSummary && !record.summary && worthSummarizing(record)) toSummarize.push({ record, digest });
@@ -172,6 +178,7 @@ async function main(): Promise<void> {
       "no-summary": { type: "boolean", default: false },
       quiet: { type: "boolean", default: false },
       print: { type: "boolean", default: false },
+      "force-summary": { type: "boolean", default: false },
     },
   });
   const config = loadConfig();
@@ -195,10 +202,10 @@ async function main(): Promise<void> {
     const final = withSummary && worthSummarizing(record) ? await addSummary(record, digest, config) : record;
     process.stdout.write(JSON.stringify({ session_id: final.session_id, summary: final.summary?.text ?? null }) + "\n");
   } else if (values.all) {
-    const stats = await backfill({ config, withSummary, quiet: values.quiet });
+    const stats = await backfill({ config, withSummary, quiet: values.quiet, forceSummary: values["force-summary"] });
     process.stdout.write(JSON.stringify(stats) + "\n");
   } else {
-    process.stderr.write("usage: extract.ts --hook-input FILE | --transcript PATH [--print] | --all [--no-summary] [--quiet]\n");
+    process.stderr.write("usage: extract.ts --hook-input FILE | --transcript PATH [--print] | --all [--no-summary] [--force-summary] [--quiet]\n");
     process.exitCode = 2;
   }
 }
