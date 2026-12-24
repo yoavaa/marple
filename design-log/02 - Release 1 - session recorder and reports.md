@@ -1,6 +1,6 @@
 # DL#02: Release 1, the session recorder and reports
 
-Status: **Design**, awaiting approval. Builds on DL#01.
+Status: **Implemented** (phases 0–8). Criterion 10, interview calibration, is pending. Builds on DL#01.
 
 ## Decisions for the Implementer (TL;DR)
 
@@ -574,3 +574,19 @@ export type FrictionKind = "slow_cmd" | "error" | "rerun" | "wide_search" | "col
 **Claims falsified:**
 - "Corrections can be found by cue words" (DL#02 Q10, first proposal): ✅ falsified on real data. Fixed as above.
 - "Signatures from the first command of a pipeline": falsified. Agents write multi-line scripts. Fixed by dominant-segment selection.
+
+### Criterion 7: first real report (2026-12-24)
+
+- **The skill's process ran end to end** on 168 sessions (laptop + Coder, 11-24 → 12-24): sync → refresh → `report.ts` → papercuts lens → villains. Output: `~/.marple/reports/2026-12-24-all-projects.md`, which has the name note, the KPI table with tokens per PR and per agent-hour, confirmed papercuts, clustered corrections, recurring commands and villains.
+- **Deep dives used `show.ts`,** locally and on Coder through the remote's `exec` prefix. They confirmed:
+  - jay's build→test chains (100–230s per iteration; one `hydration.test.ts` run took 99s)
+  - CI polling with fixed `sleep`s and `sleep; cat <task>.output` loops
+  - parallel `cat` calls each reporting a shared 96s wait
+- **Deviations found while writing it,** fixed in extractor v7–v8:
+  - parallel tool calls are counted once (a wall-clock union per thread)
+  - `timeout`/`time`/`nice` wrappers are stripped in every segment
+  - `gh pr view` is no longer a CI wait
+
+  The skill now explains remote deep dives, and says that long plain reads are waits.
+
+**Open:** criterion 10 (interview calibration) is waiting for the user's go-ahead on ~5M input tokens. The laptop install of the hook also needs the user's go-ahead. The laptop data so far comes from backfill only.
