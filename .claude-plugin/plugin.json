@@ -1,0 +1,10 @@
+{
+  "name": "marple",
+  "version": "0.0.1",
+  "description": "Records every Claude Code session (time, tokens, tools, PRs) and turns the records into agent-velocity reports: what is slow, why, and what to fix.",
+  "author": {
+    "name": "Yoav Abrahami"
+  },
+  "license": "MIT",
+  "keywords": ["metrics", "velocity", "sessions", "tokens", "reports", "retrospective"]
+}

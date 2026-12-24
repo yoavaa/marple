@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Velocity Methodology</title>
+<style>
+:root{--bg:#fbfaf8;--fg:#1d1d1f;--muted:#6b6b70;--line:#e4e2dd;--card:#fff;--accent:#2f5fd0;--ok:#2e8b57;--warn:#c8553d;--chip:#f0eee9}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--muted:#9a9aa2;--line:#2c2c31;--card:#1c1c20;--accent:#7ea2ff;--ok:#5cc08a;--warn:#f0866e;--chip:#26262b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:48px 16px 80px}
+h1{font-size:34px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:23px;margin:52px 0 12px;letter-spacing:-.01em;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:17px;margin:22px 0 6px}
+.sub{color:var(--muted);margin:0 0 24px}
+.lede{font-size:19px;border-left:3px solid var(--accent);padding:4px 0 4px 16px;margin:24px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;display:block;overflow-x:auto}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+td:first-child{white-space:nowrap;font-weight:500}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.callout{background:var(--chip);border-radius:10px;padding:14px 18px;margin:16px 0}
+.warn{border-left:3px solid var(--warn)}
+.ok{border-left:3px solid var(--ok)}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:.88em}
+.tier{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600;color:#fff}
+.t1{background:var(--accent)}.t2{background:var(--ok)}.t3{background:#8a6fd1}.t4{background:var(--muted)}
+ol.steps>li{margin:14px 0}
+ol li,ul li{margin:5px 0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0}
+.flow span{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.flow b{color:var(--muted);font-weight:400}
+.note{font-size:13px;color:var(--muted)}
+.t5{background:#b07d2b}
+pre{background:var(--chip);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.5}
+pre code{background:none;padding:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Agent Velocity Methodology</h1>
+<p class="sub">How to measure the speed of agent coding work, find what slows it down, and check that fixes help. Built from the Dec 2026 Jay velocity analysis, which is used throughout as the case study.</p>
+
+<p class="lede">Measure three things. <b>Throughput</b>: agent-hours and wall-clock time per merged PR. <b>Feedback-loop length</b>: how long the agent waits to learn whether a change worked. <b>Steering cost</b>: how much the human has to redirect it. <b>Token cost</b>: tokens per merged PR. Numbers show where a project is slow; reading the transcripts, and asking the agent itself, shows why. Every fix becomes a prediction that you re-measure.</p>
+
+<div class="flow">
+<span>1 Inventory</span><b>→</b><span>2 Extract</span><b>→</b><span>3 Clean</span><b>→</b><span>4 KPIs</span><b>→</b><span>5 Digest</span><b>→</b><span>6 Code blockers</span><b>→</b><span>7 Verify live</span><b>→</b><span>8 Report + predict</span><b>→</b><span>9 Re-measure</span>
+</div>
+
+<h2>1. Questions this answers</h2>
+<ul>
+<li>Which projects and environments are fast or slow for agents, normalized for how much was shipped?</li>
+<li>Where does agent time go: model thinking, tests, builds, installs, waiting on CI, or hunting for information?</li>
+<li>What blocks the agent, how often, and at what cost? Which blockers are specific to a repo, and which to an environment?</li>
+<li>Which fix buys the most, and did it actually help once it shipped?</li>
+</ul>
+
+<h2>2. Units of analysis</h2>
+<table>
+<thead><tr><th>Unit</th><th>Definition</th><th>Why it matters</th></tr></thead>
+<tbody>
+<tr><td>Session</td><td>One transcript (<code>&lt;session-id&gt;.jsonl</code>) plus its subagent transcripts</td><td>The raw record. In coderplex, one session is one task and one worktree.</td></tr>
+<tr><td>Project</td><td>A repo, taken from the session's <code>cwd</code> with worktree suffixes stripped</td><td>Velocity is mostly a property of the repo: its test loop, build and docs.</td></tr>
+<tr><td>Environment</td><td>The machine and setup: laptop, Coder workspace, cloud session</td><td>The same repo can behave very differently. Laptop vmr needed 0.50 agent-hours per PR; Coder vmr needed 0.36.</td></tr>
+<tr><td>Fix cycle</td><td>Push → CI signal → the next edit</td><td>Measures how long the agent waits when CI is its only feedback.</td></tr>
+<tr><td>Deliverable</td><td>Per session: the number of unique PRs it produced, keyed by <code>(repo, number)</code>, and at least 1. A session with no PR counts as one deliverable. A PR worked on in two sessions counts in both.</td><td>The denominator for every per-PR KPI. Counting no-PR sessions as one keeps exploration and investigation sessions from vanishing or dividing by zero. Segment by outcome, so explorations aren't compared with shipped PRs.</td></tr>
+</tbody>
+</table>
+
+<h2>3. When and where to collect</h2>
+<div class="grid">
+<div class="card"><h3>Continuously</h3><p>A <code>SessionEnd</code> hook appends one metrics row per session to a shared store (a JSONL file or a database). Collecting cheaply at the end of each session survives transcript cleanup and avoids re-parsing gigabytes later. The same hook asks the agent for a short self-report (section 7).</p></div>
+<div class="card"><h3>Weekly</h3><p>Aggregate the KPIs per project and environment, and look at the trend. Flag regressions, such as a project's agent-hours per PR rising more than 30% week over week.</p></div>
+<div class="card"><h3>Monthly, or after a big change</h3><p>A deep dive: build digests, run a qualitative reading pass, interview the agents of the outlier sessions, code the blockers, verify the top hypotheses live, and publish the report with predictions.</p></div>
+</div>
+<div class="callout warn"><b>Before anything else:</b>
+<ul>
+<li><b>Raise transcript retention on every machine.</b> Claude Code deletes transcripts after 30 days unless <code>cleanupPeriodDays</code> is set. In the case study, the laptop's oldest transcript was exactly 29 days old, and earlier history was already gone.</li>
+<li><b>Inventory every machine that runs agents.</b> The first pass missed the Coder workspace entirely: 82 sessions, and they turned out to hold the decisive natural experiment.</li>
+</ul></div>
+
+<h2>4. What to extract from each session</h2>
+<p>Everything below is available in the Claude Code JSONL. Parse defensively, because record shapes change between versions.</p>
+<table>
+<thead><tr><th>Group</th><th>Field</th><th>Source in the transcript</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Identity</td><td>session id, project, environment, branch, start/end, entrypoint</td><td><code>sessionId</code>, <code>cwd</code>, <code>gitBranch</code>, <code>timestamp</code>, <code>entrypoint</code></td><td>Map worktree paths to repos (for example <code>~/.coderplex/sessions/&lt;repo&gt;-&lt;hash&gt;-worktree</code>). Use <code>entrypoint</code> to drop SDK batch jobs.</td></tr>
+<tr><td>Model</td><td>model mix, context size per call (median and p90), output tokens</td><td><code>message.model</code>, <code>message.usage</code> (input + cache read + cache creation)</td><td>Deduplicate by <code>message.id</code>. Context size is a strong predictor of slowness.</td></tr>
+<tr><td>Tokens</td><td>input, output, cache-read and cache-write tokens per model; cache hit rate</td><td><code>message.usage</code>, including <code>cache_creation.ephemeral_5m/1h_input_tokens</code></td><td>Deduplicate by <code>message.id</code> and include subagent transcripts. Don't use the <code>cost-state</code> record as a session total: it resets when a session is resumed.</td></tr>
+<tr><td>Self-report</td><td>one-line summary, outcome, top 3 blockers with category and minutes lost, the one fix that would have saved most time</td><td>A forked post-session interview (section 7), stored next to the metrics row</td><td>A hypothesis to check against the measured numbers, not a measurement.</td></tr>
+<tr><td>Time</td><td>agent time, active time, wall time, model time per step</td><td><code>system/turn_duration.durationMs</code>, the timestamp sequence</td><td>Active time sums gaps capped at 10 minutes. Model time per step is the gap from a tool result to the next assistant message.</td></tr>
+<tr><td>Interaction</td><td>human prompts, interrupts, AskUserQuestion waits, corrections</td><td>user records whose <code>origin.kind</code> is human; text containing <code>[Request interrupted</code>; AskUserQuestion tool calls</td><td>Corrections need a classifier or a human reader. A regex alone undercounts them.</td></tr>
+<tr><td>Output</td><td>unique PRs, edits, files touched, lines written</td><td><code>pr-link</code> records; Edit, Write and MultiEdit inputs</td><td><b>Deduplicate PR links</b>: they repeat, and the raw count was 1,699 where the unique count was 46. Lines written is a weak signal.</td></tr>
+<tr><td>Tooling</td><td>shell time per class: test, build, install, CI wait, explore, other</td><td>Bash <code>tool_use</code> paired with <code>tool_result</code> by id; duration is the difference in timestamps</td><td>Strip leading <code>cd …&amp;&amp;</code> before classifying. Keep the classifier regexes per repo (bazel, vitest, yarn confirm and so on).</td></tr>
+<tr><td>Feedback loop</td><td>local verify runs and their outcome; CI-gated fix cycles and their length</td><td>build/test commands and their output; the git push → CI poll → edit sequence</td><td>The headline signal: 91 CI-gated cycles with a 36-minute median on the laptop, against 4 on Coder.</td></tr>
+<tr><td>Waste signals</td><td>tool errors, time in failed calls, identical test/build reruns, compactions, cold-start time, filesystem-wide searches</td><td><code>is_error</code>; <code>compact_boundary</code>; the first install/build in a session; <code>find /</code></td><td>Cold start: install and build time before the first edit.</td></tr>
+<tr><td>Outcome</td><td>shipped / partial / abandoned; task type</td><td>PR merged state from <code>gh</code>; the session title</td><td>Task type (feature, review fix, design log, ops, investigation) is needed to compare like with like.</td></tr>
+</tbody>
+</table>
+
+<h2>5. KPIs</h2>
+<table>
+<thead><tr><th>Tier</th><th>KPI</th><th>Definition</th><th>Case-study values</th></tr></thead>
+<tbody>
+<tr><td><span class="tier t1">North star</span></td><td>Agent-hours per PR</td><td>Total <code>turn_duration</code> divided by deliverables</td><td>Laptop: aiditor 0.05 · wix 0.10 · jay 0.21 · vmr 0.48. Coder: wix 0.08 · jay 0.24 · vmr 0.30. (The report divided by unique PRs per project: vmr 0.50 → 0.36.)</td></tr>
+<tr><td><span class="tier t1">North star</span></td><td>Wall-clock to green PR</td><td>From first prompt to all checks green</td><td>Not yet measured directly. Agent-hours miss CI waiting between turns, which is why this KPI is needed.</td></tr>
+<tr><td><span class="tier t2">Loop</span></td><td>Verify-loop time</td><td>Median and p90 of the check the agent actually runs most often</td><td>aiditor ~1m · jay 2–8m · vmr laptop 36m (CI) · vmr Coder 3s (incremental)</td></tr>
+<tr><td><span class="tier t2">Loop</span></td><td>CI-gated cycles per PR</td><td>Fix cycles that waited on CI, divided by PRs</td><td>vmr laptop ~2.0 · vmr Coder ~0.4</td></tr>
+<tr><td><span class="tier t2">Loop</span></td><td>Time breakdown</td><td>Share of agent time in model, test, build, install, CI wait, explore</td><td>vmr laptop: 79% model · jay Coder: 53% test+build</td></tr>
+<tr><td><span class="tier t3">Steering</span></td><td>Prompts per PR, corrections per PR, interrupts</td><td>Human effort needed per deliverable</td><td>About 6.5–11 prompts per PR across projects. Agentboard needed ~15 redirects with no PRs.</td></tr>
+<tr><td><span class="tier t5">Tokens</span></td><td>Tokens per PR<br>(input · output)</td><td>Tokens from the main and subagent transcripts divided by deliverables, reported as two numbers. <b>Input</b> = fresh + cache read + cache write. <b>Output</b> = generated tokens, including thinking.</td><td>Input, laptop: aiditor 2.3M · wix 4.1M · dev-machine 11.0M · jay 16.0M · vmr 29.7M. Coder: wix 2.9M · dev-machine 7.3M · jay 8.0M · vmr 11.0M. Output: 12–99k per PR</td></tr>
+<tr><td><span class="tier t5">Tokens</span></td><td>Tokens per agent-hour<br>(input · output)</td><td>The same totals divided by agent-hours. Separates "slow but light" (waiting on tools) from "slow and heavy" (huge context).</td><td>Input: vmr 61M/h on the laptop → 36M/h on Coder; jay 76M/h → 34M/h. Output: a flat 150–300k/h in every project</td></tr>
+<tr><td><span class="tier t4">Health</span></td><td>Median context and model time per step</td><td>Context size per call, and the gap from tool result to the next assistant message</td><td>vmr laptop 317k / 6.3s, against 88–190k / ~3.3s elsewhere</td></tr>
+<tr><td><span class="tier t4">Health</span></td><td>Cold-start cost</td><td>Install and build time before the first edit</td><td>jay on Coder: 2–5 minutes per worktree</td></tr>
+<tr><td><span class="tier t4">Health</span></td><td>Waste ratio</td><td>Failed-call time plus avoidable reruns, as a share of test and build time</td><td>jay on Coder: ~30–35% looked avoidable</td></tr>
+<tr><td><span class="tier t4">Health</span></td><td>Tool error rate, compactions per agent-hour</td><td>Errored calls over all calls; compaction count over agent-hours</td><td>examples 7.5% errors · vmr laptop 16 compactions in 23 agent-hours</td></tr>
+</tbody>
+</table>
+<p class="note">Always report KPIs together with the covariates that confound them: model version, session size, task-type mix, and the number of sessions. A KPI computed from fewer than 5 sessions is an indication, not a finding.</p>
+
+<h2>6. Blocker taxonomy</h2>
+<p>A fixed set of categories is what makes projects comparable. The case study started with A–I, then had to put auth and parallel-session problems under "other". They are now first-class categories.</p>
+<table>
+<thead><tr><th>Code</th><th>Category</th><th>Typical evidence</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>Slow verify loop</td><td>Long test or build runs, CI as the only test, cold builds</td></tr>
+<tr><td>B</td><td>Broken or flaky environment and tooling</td><td>Registry 404s, timeouts, crashing tools, flaky tests</td></tr>
+<tr><td>C</td><td>Discoverability</td><td>Searching for generated code, unknown APIs or infrastructure facts; <code>find /</code></td></tr>
+<tr><td>D</td><td>Wrong approach or rework</td><td>Theories that turned out wrong, reverted work, "you're right, I had it wrong"</td></tr>
+<tr><td>E</td><td>Spec and steering</td><td>Design Q&amp;A, scope changes, over-design pushback</td></tr>
+<tr><td>F</td><td>External waits</td><td>CI, Codebot, reviews, deploy freezes, package publishing</td></tr>
+<tr><td>G</td><td>Cross-repo coordination</td><td>Waiting on a release in another repo, version bumps, stale sibling checkouts</td></tr>
+<tr><td>H</td><td>Context loss</td><td>Compactions, re-deriving facts already established</td></tr>
+<tr><td>J</td><td>Auth and access <i>(new)</i></td><td>Expired tokens, logins that need a browser, missing permissions, mistyped <code>!</code> commands</td></tr>
+<tr><td>K</td><td>Parallel-session contention <i>(new)</i></td><td>CPU-starved timeouts, port clashes, DL-number collisions, index-file conflicts</td></tr>
+<tr><td>L</td><td>Process-rule repetition <i>(new)</i></td><td>The human repeating the same rule ("run yarn confirm", "don't commit during review"). Each one is a candidate for automation.</td></tr>
+<tr><td>I</td><td>Other</td><td>Name it, and add a new category if it recurs in two projects</td></tr>
+</tbody>
+</table>
+
+<h2>7. Agent self-report and post-session interview</h2>
+<p>The agent that ran a session knows things the transcript doesn't state outright: what it was trying to do, which dead end cost the most, and what it was missing. Asking it is cheap. The answers are self-assessment, though, so use them as first-pass labels that the measured numbers confirm or reject.</p>
+<div class="grid">
+<div class="card"><h3>Every session: a short self-report</h3><p>The <code>SessionEnd</code> hook forks the finished session in the background (<code>claude -p --resume &lt;id&gt; --fork-session</code>) and asks for a fixed JSON answer. Forking leaves the original transcript untouched. The cache is still warm, so it costs roughly one more step: one read of the session's context (150–300k cached tokens) plus a few thousand output tokens.</p></div>
+<div class="card"><h3>Outliers: a deeper interview</h3><p>In the monthly pass, take the sessions with the worst agent-hours per PR, the most tokens per PR or the most corrections. Resume a fork of each and ask follow-up questions: why it chose that approach, what it searched for and didn't find, which doc or tool would have made the work trivial. The cache will be cold by then, so each interview re-writes the whole context into the cache, with no cache reads to soften it.</p></div>
+</div>
+<h3>The self-report questions</h3>
+<ol>
+<li><b>Summary</b>: one line saying what the session was about.</li>
+<li><b>Outcome</b>: shipped, partial, abandoned or exploration, plus the PR links.</li>
+<li><b>Top 3 blockers or time wasters</b>, each with a taxonomy code (A–L), an estimate of minutes lost, and evidence (the command or moment).</li>
+<li><b>The one change</b> to the repo, environment or docs that would have saved the most time.</li>
+<li><b>What it had to discover</b> that should have been written down.</li>
+</ol>
+<pre><code># SessionEnd hook (sketch). VELOCITY_INTERVIEW stops the interview from interviewing itself.
+[ -n "$VELOCITY_INTERVIEW" ] &amp;&amp; exit 0
+read -r input; sid=$(jq -r .session_id &lt;&lt;&lt;"$input")
+# skip sessions with fewer than 3 human prompts or an sdk-ts entrypoint (checked by the extractor)
+VELOCITY_INTERVIEW=1 nohup claude -p --resume "$sid" --fork-session \
+  --no-session-persistence --output-format json \
+  --json-schema "$(cat ~/.velocity/self-report.schema.json)" \
+  "Session retro. Answer from what happened in this session only. ..." \
+  &gt;&gt; ~/.velocity/self-reports.jsonl 2&gt;/dev/null &amp;</code></pre>
+<div class="callout"><b>When <code>SessionEnd</code> fires, and the sweeper that covers the gaps</b>
+<ul>
+<li><b>Verified to fire</b> (Claude Code 2.1.311 on the laptop, 2.1.358 on Coder, Dec 24 2026):
+  <ul>
+  <li><code>/clear</code>, reason <code>clear</code>. The next session gets a new id.</li>
+  <li><code>/exit</code>, Ctrl+D and Ctrl+C twice, reason <code>prompt_input_exit</code>.</li>
+  <li>SIGHUP (closing the terminal window) and SIGTERM, reason <code>other</code>.</li>
+  <li><code>claude -p</code>, including <code>--resume --fork-session</code>, reason <code>other</code>. <b>So the interview fires the hook itself, and the recursion guard is required.</b></li>
+  </ul>
+  The hook gets <code>session_id</code>, <code>transcript_path</code>, <code>cwd</code>, <code>reason</code>, <code>prompt_id</code> and <code>scratchpad_dir</code>.</li>
+<li><b>Verified not to fire:</b>
+  <ul>
+  <li><code>kill -9</code>.</li>
+  <li><b>On Coder, closing the SSH connection.</b> Claude exited without the hook, although SIGHUP sent directly to it on the same machine did run the hook.</li>
+  <li><b>When the SSH client died abruptly.</b> The remote Claude was orphaned and kept running, so its session never ended.</li>
+  <li>An idle session. This is per the docs: there is no idle trigger.</li>
+  </ul></li>
+<li><b>1.5-second budget by default</b>, which can be raised to 60s with a per-hook <code>timeout</code>. So the hook only detaches the interview (<code>( nohup … &gt;/dev/null 2&gt;&amp;1 &amp; )</code>) and exits right away. A child detached this way survived every exit path that ran the hook.</li>
+<li><b>Transcripts:</b> <code>--no-session-persistence</code> writes no transcript for the forked interview, so interviews don't pollute the velocity data.</li>
+<li><b>A sweeper is needed as well.</b> An hourly cron job finds transcripts untouched for 2 hours that have no metrics row or self-report, and runs the same extraction and interview on them. That covers idle, killed and disconnected sessions, at the cost of a cold cache.</li>
+</ul></div>
+<div class="callout warn"><b>Known biases. Treat the answers as hypotheses.</b>
+<ul>
+<li><b>Recency</b>: after compaction, the agent only remembers the summary. Problems from early in a long session get lost, and those are the sessions that matter most.</li>
+<li><b>Bad time estimates</b>: agents don't see wall-clock time well. Replace "minutes lost" with measured tool time whenever the evidence points at a specific command.</li>
+<li><b>Blaming the environment</b>: an agent tends to name tools and flakes ahead of its own wrong theories (category D). The human corrections in the transcript are the counter-check.</li>
+<li><b>Calibration</b>: before trusting self-reports, run them on about 10 sessions that were already coded by hand (the case study has 176) and measure the agreement on the top blocker.</li>
+</ul></div>
+
+<h2>8. The analysis process</h2>
+<ol class="steps">
+<li><b>Inventory.</b> List every machine and transcript root, and the date range on each. Note retention. Write down which tools were in use (coderplex, SDK jobs, subagents).</li>
+<li><b>Extract.</b> Run the extraction script over every transcript and subagent transcript, writing one row per session (section 4).</li>
+<li><b>Clean.</b>
+  <ul>
+  <li>Drop non-coding sessions: SDK batch jobs (177 of 271 laptop sessions in the case study) and sessions with no prompts.</li>
+  <li>Deduplicate PR links, and assistant messages by id.</li>
+  <li>Treat single tool calls over 15 minutes as user or permission waits: one 241-minute <code>sed</code> was a user away from the keyboard.</li>
+  <li>Exclude AskUserQuestion time from tool time.</li>
+  <li>Flag parallel tool calls, which inflate durations, and background commands, which show as 0s.</li>
+  <li>Detect resumed and duplicated transcripts.</li>
+  </ul></li>
+<li><b>Compute the KPIs</b> per project × environment, with covariates. Rank the projects. Look for natural experiments: the same repo in two environments, or before and after a change.</li>
+<li><b>Build digests.</b> Condense each transcript to timestamped lines: prompt, assistant text, tool call with duration and error excerpt, idle gaps, compaction markers. The case study went from 169 MB of JSONL to readable text a reviewer can go through in minutes.</li>
+<li><b>Code the blockers.</b> Start from the self-reports: they give a first label for every session, and they point to where in the digest to look. Then give each digest set to an independent reviewer, either an agent or a person, along with the KPIs and the self-reports. Ask the reviewer to confirm or reject each self-reported blocker, and to add the ones the agent missed. Ask for the taxonomy codes, a rough share of effort per code, evidence as a timestamp plus a quote, user corrections, what went fast and why, and the top fixes. Ask for evidence, not confirmation, and give reviewers the prior findings as questions ("which of these persist?"), not as conclusions.</li>
+<li><b>Verify the top hypotheses live.</b> Reproduce the biggest blocker on the real environment. In the case study, "vmr is slow because local Bazel is broken" was confirmed by running the build. That run found the cause (version pins frozen since Oct 25) and a second, Coder-only blocker: a sparse checkout missing <code>tools/</code> and <code>toolchains/</code>. It also produced real timings: 305s cold, 3s incremental.</li>
+<li><b>Report and predict.</b> Publish the ranking, the time breakdown, blockers by category with evidence, and recommendations ranked by expected payoff. Attach a numeric prediction to each fix (for example "vmr 0.50 → ~0.35 agent-hours per PR") and a date to re-measure.</li>
+<li><b>Re-measure.</b> After the fix ships, recompute the KPIs on new sessions and compare them with the prediction. Record what moved and what didn't, then update the taxonomy and the extraction rules.</li>
+</ol>
+
+<h2>9. Case study: Jay projects, Nov–Dec 2026</h2>
+<div class="grid">
+<div class="card ok"><h3>Finding 1: the verify loop dominates</h3><p>Fast repos (aiditor, wix) have a gate that runs in about a minute and unit tests that run in seconds. vmr on the laptop had only a 36-minute CI loop and was slowest by every measure.</p></div>
+<div class="card ok"><h3>Finding 2: the prediction held</h3><p>From the laptop data, fixing local Bazel was predicted to take vmr from 0.50 to about 0.35 agent-hours per PR. The Coder sessions, where Bazel worked, measured 0.36. That gain also includes smaller sessions and a newer model.</p></div>
+<div class="card"><h3>Finding 3: session size matters</h3><p>Multi-week laptop sessions ran at a median 317k context and 6.3s per model step, with 79% of agent time inside the model. coderplex's one-task sessions cut that to 148k and 2.7s.</p></div>
+<div class="card"><h3>Finding 4: environments trade blockers</h3><p>Coder removed CI-only testing, VPN flakiness and registry pain. It added cold worktrees, contention between parallel sessions, logins that need a browser, and blocked public internet.</p></div>
+<div class="card"><h3>Finding 5: repeated rules should be automated</h3><p>The most repeated human correction ("run yarn confirm before pushing", 5 times in jay on Coder) is exactly what a pre-push hook does.</p></div>
+<div class="card"><h3>Finding 6: some slowness is the repo</h3><p>jay is 0.29 agent-hours per PR on both machines, with 53% of Coder agent time in tests and builds. Its fixes live in the repo (test speed, flaky tests, generators), not in the environment.</p></div>
+<div class="card"><h3>Finding 7: slow and token-heavy go together</h3><p>Output per agent-hour is about the same everywhere (150–300k/h): agents write at a similar rate in every repo. What differs is input. vmr read 29.7M input tokens per PR on the laptop against 11.0M on Coder, and jay 16.0M against 8.0M. Big contexts make every step both slower and heavier, so cutting context pays twice. That's why input and output are reported separately: in a single total, output (under 1%) disappears.</p></div>
+</div>
+
+<h2>10. Lessons from running the case study</h2>
+<table>
+<thead><tr><th>What went wrong or nearly did</th><th>Rule for next time</th></tr></thead>
+<tbody>
+<tr><td>Older transcripts were already deleted by the 30-day default</td><td>Set <code>cleanupPeriodDays</code> high everywhere, and collect metrics continuously with a <code>SessionEnd</code> hook</td></tr>
+<tr><td>The Coder workspace was missed in the first pass</td><td>Inventory all environments in step 1</td></tr>
+<tr><td>177 SEO batch jobs inflated the session count</td><td>Filter by <code>entrypoint</code> and require at least one human prompt or turn</td></tr>
+<tr><td>Raw PR links counted 1,699 against 46 unique</td><td>Deduplicate by <code>(repo, number)</code>; note PRs a session opened in other repos</td></tr>
+<tr><td>A 241-minute <code>sed</code> made jay's tests look like 83% of agent time</td><td>Cap single calls at 15 minutes and list outliers separately</td></tr>
+<tr><td>Interrupt detection silently returned 0 after a schema change</td><td>Assert expected non-zero counts, and spot-check against raw records</td></tr>
+<tr><td>Agent-hours hid CI waiting, because it happens between turns</td><td>Measure fix cycles and wall-clock to green alongside agent time</td></tr>
+<tr><td>Laptop vs Coder mixed several changes: local builds, session size, model version</td><td>Record covariates, and state which changes a comparison bundles together</td></tr>
+<tr><td>Numbers showed that vmr was slow, but not why</td><td>Always pair KPIs with a reading pass and a live check</td></tr>
+<tr><td>Auth and contention didn't fit the original categories</td><td>Allow taxonomy growth (J, K, L) and backfill earlier coding</td></tr>
+<tr><td>Claude Code's own <code>cost-state</code> record resets when a session is resumed, so the last one undercounts long sessions</td><td>Sum the deduplicated <code>message.usage</code> of the main and subagent transcripts instead</td></tr>
+<tr><td>The reading pass had to infer what each session was for, and which delay hurt most</td><td>Collect a self-report at session end, and use it to steer the reading pass</td></tr>
+<tr><td>Dividing by unique PRs per project ignored sessions with no PR, and inflated agent-hours per PR for projects with a lot of exploration (website 1.25, examples 0.28)</td><td>Count deliverables per session as max(PRs, 1), and segment by outcome</td></tr>
+<tr><td>Lines per hour gave misleading rankings</td><td>Use agent-hours per PR as the north star, segmented by task type</td></tr>
+</tbody>
+</table>
+
+<h2>11. Report template</h2>
+<ol>
+<li>Headline: one sentence and one chart (verify-loop length or agent-hours per PR).</li>
+<li>Scope: machines, date range, sessions included and excluded, and why.</li>
+<li>KPI table per project × environment, with covariates, including tokens per PR.</li>
+<li>Time breakdown: model, test, build, install, CI wait, explore.</li>
+<li>Blockers by category, with the evidence behind each, and where self-reports agreed or disagreed with the reviewers.</li>
+<li>What makes the fast projects fast.</li>
+<li>Recommendations ranked by expected payoff, each with a prediction and an owner.</li>
+<li>Results of previous predictions.</li>
+<li>Caveats.</li>
+</ol>
+<p class="note">The case-study report: <a href="https://bo.wix.com/stash/agent-coding-velocity/">Agent Coding Velocity by Project</a>.</p>
+</div>
+</body>
+</html>

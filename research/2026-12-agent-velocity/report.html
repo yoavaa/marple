@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Coding Velocity by Project</title>
+<style>
+:root{--bg:#fbfaf8;--fg:#1d1d1f;--muted:#6b6b70;--line:#e4e2dd;--card:#fff;--accent:#2f5fd0;--ok:#2e8b57;--warn:#c8553d;--mid:#c99a2e;--chip:#f0eee9}
+@media (prefers-color-scheme:dark){:root{--bg:#141416;--fg:#ececef;--muted:#9a9aa2;--line:#2c2c31;--card:#1c1c20;--accent:#7ea2ff;--ok:#5cc08a;--warn:#f0866e;--mid:#e3bb5c;--chip:#26262b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:48px 16px 80px}
+h1{font-size:34px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:22px;margin:48px 0 12px;letter-spacing:-.01em}
+h3{font-size:17px;margin:22px 0 6px}
+p,li{color:var(--fg)}
+.sub{color:var(--muted);margin:0 0 28px}
+.lede{font-size:19px;border-left:3px solid var(--accent);padding:4px 0 4px 16px;margin:24px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;display:block;overflow-x:auto}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.wrapc{white-space:normal;min-width:220px}
+th{font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.good{color:var(--ok);font-weight:600}.bad{color:var(--warn);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:1px 10px;font-size:12px;color:var(--muted);margin-right:6px}
+.chart{margin:18px 0 8px}
+.row{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+.track{position:relative;height:22px}
+.bar{height:22px;border-radius:4px;display:flex;align-items:center;padding-left:8px;color:#fff;font-size:12px;white-space:nowrap}
+.axis{display:grid;grid-template-columns:110px 1fr;gap:10px;font-size:11px;color:var(--muted)}
+.ticks{position:relative;height:16px}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.note{font-size:13px;color:var(--muted)}
+.callout{background:var(--chip);border-radius:10px;padding:14px 18px;margin:16px 0}
+.big{font-size:40px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:16px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi .lbl{font-size:13px;color:var(--muted);margin-top:6px}
+ol li,ul li{margin:6px 0}
+code{background:var(--chip);padding:1px 5px;border-radius:4px;font-size:.9em}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Agent Coding Velocity by Project</h1>
+<p class="sub">An analysis of 176 Claude Code coding sessions across the Jay projects: 94 on the laptop and 82 on the Coder workspace, 3 Nov – 24 Dec 2026</p>
+
+<p class="lede">The biggest factor in agent coding speed is how long the agent waits to find out whether a change worked. Projects with a check that runs in about a minute ship a PR every 6–10 agent-minutes. <code>wix-vmr-repo/jay</code> had no working local build, so every check went through a 35–48 minute CI run. It was the slowest project by every measure. On the Coder workspace, where local Bazel worked, the same repo needed 28% fewer agent-hours per PR and almost never waited on CI.</p>
+
+<h3>Slowest check the agent ran routinely (log scale)</h3>
+<div class="chart">
+  <div class="row"><div>aiditor</div><div class="track"><div class="bar" style="width:47%;background:var(--ok)">yarn confirm ~1m</div></div></div>
+  <div class="row"><div>wix</div><div class="track"><div class="bar" style="width:47%;background:var(--ok)">yarn confirm ~1m</div></div></div>
+  <div class="row"><div>jay</div><div class="track"><div class="bar" style="width:66%;background:var(--mid)">dev-server suite 2m · confirm 5–6m</div></div></div>
+  <div class="row"><div>dev-machine</div><div class="track"><div class="bar" style="width:64%;background:var(--mid)">npm install 4–6m</div></div></div>
+  <div class="row"><div>vmr/jay</div><div class="track"><div class="bar" style="width:89%;background:var(--warn)">CI run 35–48m (local Bazel broken)</div></div></div>
+  <div class="axis"><div></div><div class="ticks"><span style="left:0%">1s</span><span style="left:26%">10s</span><span style="left:47%">1m</span><span style="left:74%">10m</span><span style="left:94%">1h</span></div></div>
+</div>
+
+<h2>How this was measured</h2>
+<p>We parsed every Claude Code transcript from the last 30 days on two machines:</p>
+<ul>
+<li><b>The laptop:</b> 271 sessions, of which 94 were real coding sessions. The other 177 were SDK batch jobs that generate SEO metadata for jay-website, and were excluded.</li>
+<li><b>The Coder workspace <code>yoav/jay</code>:</b> 82 coderplex sessions since 30 Nov, one worktree per task.</li>
+</ul>
+<p>For each project we measured:</p>
+<ul>
+<li>Agent time, from the per-turn durations Claude Code records.</li>
+<li>Unique PRs opened.</li>
+<li>Human prompts, edits, tool calls and tool errors.</li>
+<li>How long each shell command took, by type: build, test, install or CI polling.</li>
+<li>Context size per model call and model time per step.</li>
+</ul>
+<p>Seven reviewers then read condensed versions of the transcripts, four for the laptop and three for Coder, and put each delay in a category, with timestamps and quotes as evidence.</p>
+
+<h2>Ranking (laptop sessions)</h2>
+<table>
+<thead><tr><th>Project</th><th class="num">Agent-hrs</th><th class="num">PRs</th><th class="num">Agent-hrs / PR</th><th class="num">Median context</th><th class="num">Model time per step</th><th>Main drag</th></tr></thead>
+<tbody>
+<tr><td>aiditor</td><td class="num">0.6</td><td class="num">6</td><td class="num good">0.10</td><td class="num">89k</td><td class="num">3.1s</td><td class="wrapc">Design-log pushback (intentional)</td></tr>
+<tr><td>wix</td><td class="num">1.0</td><td class="num">6</td><td class="num good">0.16</td><td class="num">88k</td><td class="num">3.6s</td><td class="wrapc">Waiting on jay framework releases</td></tr>
+<tr><td>examples</td><td class="num">0.6</td><td class="num">2</td><td class="num">0.28</td><td class="num">68k</td><td class="num">2.8s</td><td class="wrapc">Publish lag (404 on new versions), installs</td></tr>
+<tr><td>jay</td><td class="num">9.6</td><td class="num">33</td><td class="num">0.29</td><td class="num">191k</td><td class="num">3.3s</td><td class="wrapc">Slow dev-server suite, flaky tests, churn in generated fixtures</td></tr>
+<tr><td>jay-dev-machine</td><td class="num">3.2</td><td class="num">8</td><td class="num">0.40</td><td class="num">151k</td><td class="num">3.3s</td><td class="wrapc">npm registry, undocumented platform routing</td></tr>
+<tr><td>wix-vmr-repo/jay</td><td class="num">23.2</td><td class="num">46</td><td class="num bad">0.50</td><td class="num bad">317k</td><td class="num bad">6.3s</td><td class="wrapc">CI as the only test, hunting for generated code, very large sessions</td></tr>
+<tr><td>agentboard</td><td class="num">2.9</td><td class="num">0</td><td class="num">n/a</td><td class="num">189k</td><td class="num">4.2s</td><td class="wrapc">Design churn: the agent kept proposing heavy designs</td></tr>
+<tr><td>jay-website</td><td class="num">1.3</td><td class="num">0</td><td class="num">n/a</td><td class="num">102k</td><td class="num">3.6s</td><td class="wrapc">Registry failures, no browser to verify changes</td></tr>
+</tbody>
+</table>
+<p class="note">Agent-hours undercount wix-vmr-repo. Time spent waiting on CI mostly fell between turns, so it doesn't appear as agent time. The vmr PR count also includes PRs its sessions opened in other repos (jay-dev-machine, aiditor).</p>
+
+<h2>Laptop vs Coder</h2>
+<p>The Coder workspace runs coderplex: one short session and one git worktree per task. Those worktrees have a working local Bazel build. Same person, same repos, same month, so the comparison is close to a natural experiment, though the tasks differ.</p>
+<table>
+<thead><tr><th>Project</th><th class="num">Laptop sessions</th><th class="num">Coder sessions</th><th class="num">Laptop agent-hrs / PR</th><th class="num">Coder agent-hrs / PR</th><th class="num">Laptop context</th><th class="num">Coder context</th><th class="num">Coder test + build share</th></tr></thead>
+<tbody>
+<tr><td>wix-vmr-repo/jay</td><td class="num">5</td><td class="num">11</td><td class="num bad">0.50</td><td class="num good">0.36</td><td class="num bad">317k</td><td class="num">148k</td><td class="num">37%</td></tr>
+<tr><td>jay-dev-machine</td><td class="num">8</td><td class="num">22</td><td class="num">0.40</td><td class="num good">0.21</td><td class="num">151k</td><td class="num">135k</td><td class="num">16%</td></tr>
+<tr><td>jay</td><td class="num">29</td><td class="num">21</td><td class="num">0.29</td><td class="num">0.29</td><td class="num">189k</td><td class="num">133k</td><td class="num bad">53%</td></tr>
+<tr><td>wix</td><td class="num">9</td><td class="num">8</td><td class="num">0.16</td><td class="num good">0.08</td><td class="num">88k</td><td class="num">86k</td><td class="num">15%</td></tr>
+<tr><td>jay-website</td><td class="num">5</td><td class="num">5</td><td class="num">no PRs</td><td class="num">0.10</td><td class="num">102k</td><td class="num">86k</td><td class="num">9%</td></tr>
+<tr><td>examples</td><td class="num">8</td><td class="num">6</td><td class="num">0.28</td><td class="num">0.19</td><td class="num">68k</td><td class="num">67k</td><td class="num">1%</td></tr>
+<tr><td>jay-brain</td><td class="num">0</td><td class="num">3</td><td class="num">n/a</td><td class="num">0.25</td><td class="num">n/a</td><td class="num">137k</td><td class="num">0%</td></tr>
+</tbody>
+</table>
+<div class="grid">
+<div class="card"><h3>vmr: local Bazel replaced CI waits</h3><p>Coder vmr sessions ran Bazel 102 times, averaging 48s. Of the runs with a clear result, 51 passed and 7 failed on real compile errors, not environment breakage. Only 4 fix cycles waited on CI, against 91 on the laptop. The agent spent its time building instead of waiting: tests and builds took 37% of agent time on Coder, against 6% on the laptop.</p></div>
+<div class="card"><h3>Shorter sessions, faster steps</h3><p>One task per coderplex session keeps context small: the vmr median fell from 317k to 148k tokens, with 7 compactions across 11 sessions against 16 across 5. Model time per step was 2.7s on Coder against 6.3s on the laptop. Coder also ran on opus-5-5, where laptop vmr mostly ran on opus-4-8.</p></div>
+<div class="card"><h3>dev-machine and wix are faster too</h3><p>jay-dev-machine took half the agent-hours per PR on Coder (0.21 vs 0.40). The laptop's npm-registry stalls didn't show up there. wix PRs also took half the time, though those Coder sessions were mostly small follow-ups.</p></div>
+<div class="card"><h3>jay is the same on both</h3><p>jay stays at 0.29 agent-hours per PR either way. On Coder, tests and builds take 53% of agent time, the most of any project. Its slow dev-server suite and <code>yarn confirm</code> are a property of the repo, not the machine, which is why the jay recommendations below matter regardless of where the agent runs.</p></div>
+</div>
+
+<h2>Why the slow projects are slow</h2>
+<div class="card">
+<h3>1. Long checks</h3>
+<p><b>vmr/jay:</b> local Bazel was broken for most of the month. Version pins on every branch were frozen at 25 Oct, and the wrapper script ignored the failure without reporting it. This was found only on 23 Dec. The agent fell back to CI runs of 35–48 minutes ("before burning more ~45-min CI cycles guessing bazel internals"). On the one day local builds worked (13 Nov), a change went from code to 151/151 tests passing in about 4 minutes.</p>
+<p><b>jay:</b> the dev-server suite takes 100–120s per run (136 runs, 74 minutes in total) and <code>yarn confirm</code> takes 5–6 minutes. Downstream packages use <code>dist</code>, so every compiler change also needs a rebuild. Package-local vitest runs in 2–12s, and work that stayed inside the compiler went fast.</p>
+</div>
+<div class="card">
+<h3>2. Flaky environment, mostly the Wix network and registry</h3>
+<ul>
+<li><b>dev-machine:</b> <code>npm install</code> took 211–387s, several times in a row, with intermittent 404s.</li>
+<li><b>jay-website:</b> about 20 minutes of registry retries, after which nothing was installed.</li>
+<li><b>examples:</b> new package versions returned 404 right after publishing, and one install needed 7 attempts.</li>
+<li><b>vmr:</b> the devex mcp-s server failed with <code>SERVER_CONNECTION_FAILED</code>, which was the agent's only way to read build logs. nile-docs doesn't work without VPN.</li>
+<li><b>jay:</b> a race in the <code>scrum-board</code> build hit five sessions, costing 4–6 minutes of bisecting each time. The dev-server suite is flaky under load.</li>
+</ul>
+</div>
+<div class="card">
+<h3>3. Hard-to-find infrastructure and generated code</h3>
+<p>In vmr the agent ran 134 searches through <code>bazel-bin</code> and Bazel's output cache, several of which hit the 120s timeout. About a day went to finding the passport client's generated classes, which live in a <code>.passports_api</code> sub-package; an engineer from another team found it. Hours also went into setting up identity, scopes and roles. dev-machine had the same problem with undocumented BM → jay-ci routing, which was fixed only by a canary route header.</p>
+</div>
+<div class="card">
+<h3>4. Very large sessions</h3>
+<p>vmr ran a few huge sessions. One lasted two weeks, with 181 prompts and 8 context compactions. Median context per model call was 317k tokens (776k at p90), and model time per step was twice that of any other project. 82% of vmr calls also ran on the older opus-4-8, so part of this gap is the model, not the repo.</p>
+</div>
+<div class="card">
+<h3>5. Generated files that change on every build</h3>
+<p>jay, aiditor, examples and wix all have generated files that come out unformatted or slightly different after each build: agent-kit, <code>.d.ts</code>, <code>expression-parser.cjs</code>, <code>plugins-index.yaml</code> and <code>UPDATE_FIXTURES</code> output. The agent reverted and reformatted them repeatedly. One fixture merge loop in jay cost 15 minutes; the fixture writer also drops trailing newlines, so every file shows as changed.</p>
+</div>
+<div class="card">
+<h3>6. Waiting on another repo</h3>
+<p>wix waited 123 minutes for a jay export to be released, and the agent copied a locally built <code>dist</code> into <code>node_modules</code> as a workaround. examples hit 404s on packages that had just been published. Design-log numbers collided between parallel PRs.</p>
+</div>
+<div class="card">
+<h3>7. Agentboard is a different case</h3>
+<p>Tooling time was close to zero. About 15 user redirects were variations of "this design goes too far" and "why create such a complex contract?". The agent kept proposing heavier mechanisms than needed, and there were 5 context compactions in one long design thread.</p>
+</div>
+
+<h2>What makes aiditor and wix fast</h2>
+<div class="grid">
+<div class="card"><h3>One fast gate</h3><p><code>yarn confirm</code> runs in 36–109s and unit tests in seconds, so the agent tests first and checks every change.</p></div>
+<div class="card"><h3>Design logs as the spec</h3><p>Numbered, indexed DLs mean "read DL 82 and validate" settles the design before any code is written.</p></div>
+<div class="card"><h3>Small, specific tasks</h3><p>Prompts give the exact error, or a list like "fix 1, 2, 3 and 5". Most corrections were about scope, not code.</p></div>
+<div class="card"><h3>Framework source next door</h3><p>With <code>../jay</code> checked out alongside, the agent found and fixed a jay compiler bug in about 2 minutes.</p></div>
+</div>
+
+<h2>What wix-vmr-repo gains now that Bazel builds locally</h2>
+<div class="kpis">
+<div class="kpi"><div class="big">91 → 4</div><div class="lbl">fix cycles that waited on CI, laptop vs Coder</div></div>
+<div class="kpi"><div class="big">36 min → 3s</div><div class="lbl">checking one change: median CI cycle on the laptop vs a one-file incremental build on Coder</div></div>
+<div class="kpi"><div class="big">1.39×</div><div class="lbl">measured agent throughput on Coder: 0.50 → 0.36 agent-hrs per PR</div></div>
+<div class="kpi"><div class="big">2–3×+</div><div class="lbl">expected faster wall time to a green PR for build and test changes</div></div>
+</div>
+<h3>Measured build times on the Coder workspace (24 Dec)</h3>
+<table>
+<thead><tr><th>Build of //jay/jay-ci/... (105 targets)</th><th class="num">Time</th></tr></thead>
+<tbody>
+<tr><td>Cold cache (5,793 of 10,041 actions from the remote cache)</td><td class="num">305s</td></tr>
+<tr><td>Warm, nothing changed</td><td class="num">8s</td></tr>
+<tr><td>Warm, one Java file changed</td><td class="num good">3s</td></tr>
+</tbody>
+</table>
+<p class="note">Getting there on the <code>~/src/wix-vmr-repo</code> checkout took three steps. Its sparse checkout was missing <code>tools/</code> and <code>toolchains/</code>, which Bazel needs to start, and the pins had to be refreshed from the VMR server. The coderplex worktrees already worked.</p>
+<h3>How we got the estimate</h3>
+<p>The estimate below was made from the laptop transcripts before the Coder data was in. The Coder sessions confirm it: 0.36 agent-hours per PR, against a predicted 0.35.</p>
+<ul>
+<li>The reviewers put about 20% of vmr agent effort into the slow feedback loop (A). Local Bazel removes most of that.</li>
+<li>Local builds also remove part of the CI waiting (F, about 15%): CI polling, fetching build logs through devex, and "is master green" checks. Codebot review rounds and merge gates stay.</li>
+<li>They also cut part of the rework (D). In the agent's own retrospective, its failure mode was "debug downward (theory → check) when the environment lets us measure upward". A local build lets it measure instead of guessing.</li>
+<li>Together that is roughly 25–35% of effort removed, or about 1.3–1.5× throughput. That would put vmr at about 0.35 agent-hours per PR, close to jay/jay's 0.29.</li>
+<li>Wall time improves more. About half of the 91 CI-gated cycles were compile or test failures that a local build catches, and each saves about 30 minutes, which comes to roughly 20–25 hours of waiting over the month.</li>
+</ul>
+<div class="callout">
+<b>What local Bazel does not fix</b>
+<ul>
+<li>The sandbox loop where a deploy shipped but pods kept running an old image (~80% of the drag in the week of 25 Nov, by the agent's estimate).</li>
+<li>Codebot review rounds.</li>
+<li>Undocumented Wix identity, scope and generated-code conventions.</li>
+<li>Multi-week sessions with very large context.</li>
+</ul>
+Fixing those as well (recommendations 2, 3 and 6 below) is what would bring vmr up to the aiditor and wix range.
+</div>
+
+<h2>Blockers and wasted time: laptop vs Coder</h2>
+<p>We split agent time into model thinking and time inside each kind of tool, using the same scripts on both machines. Three more reviewers then read the Coder transcripts and assigned blockers, with timestamps and quotes as evidence.</p>
+<h3>Where agent time goes</h3>
+<table>
+<thead><tr><th>Project</th><th>Machine</th><th class="num">Agent-hrs</th><th class="num">Model</th><th class="num">Test</th><th class="num">Build</th><th class="num">Install</th><th class="num">CI wait</th><th class="num">Explore</th><th class="num">Other tools</th></tr></thead>
+<tbody>
+<tr><td>vmr/jay</td><td>Laptop</td><td class="num">23.2</td><td class="num bad">79%</td><td class="num">4%</td><td class="num">2%</td><td class="num">0%</td><td class="num">4%</td><td class="num">2%</td><td class="num">10%</td></tr>
+<tr><td>vmr/jay</td><td>Coder</td><td class="num">4.0</td><td class="num">40%</td><td class="num">26%</td><td class="num">11%</td><td class="num">0%</td><td class="num">3%</td><td class="num">5%</td><td class="num">16%</td></tr>
+<tr><td>jay</td><td>Laptop</td><td class="num">9.6</td><td class="num">59%</td><td class="num">30%</td><td class="num">4%</td><td class="num">0%</td><td class="num">1%</td><td class="num">2%</td><td class="num">3%</td></tr>
+<tr><td>jay</td><td>Coder</td><td class="num">6.2</td><td class="num">38%</td><td class="num bad">36%</td><td class="num bad">17%</td><td class="num">0%</td><td class="num">1%</td><td class="num">4%</td><td class="num">4%</td></tr>
+<tr><td>dev-machine</td><td>Laptop</td><td class="num">3.2</td><td class="num">54%</td><td class="num">10%</td><td class="num">0%</td><td class="num bad">14%</td><td class="num">0%</td><td class="num">3%</td><td class="num">18%</td></tr>
+<tr><td>dev-machine</td><td>Coder</td><td class="num">5.4</td><td class="num">61%</td><td class="num">16%</td><td class="num">0%</td><td class="num">3%</td><td class="num">6%</td><td class="num">4%</td><td class="num">9%</td></tr>
+</tbody>
+</table>
+<p class="note">Laptop vmr spent 79% of agent time inside the model: very large context on an older, slower model, with little to run locally. Coder jay spends 53% in tests and builds, the most of any project.</p>
+
+<h3>What changed on Coder</h3>
+<div class="grid">
+<div class="card"><h3><span class="good">Gone</span></h3><ul>
+<li>CI as the only way to test vmr: 91 CI-gated cycles fell to 4.</li>
+<li>devex, mcp-s and nile-docs flakiness: nile-docs answered every call in 2–15s, and mcp-s checks take about 4s instead of 120s.</li>
+<li>Multi-week vmr sessions with 300k+ context.</li>
+<li>Most npm registry failures.</li>
+<li>No TTY for <code>!</code> commands that need sudo.</li>
+</ul></div>
+<div class="card"><h3>Still there</h3><ul>
+<li>jay's slow dev-server suite and <code>yarn confirm</code>, now 7–8 minutes on Coder.</li>
+<li>Stale <code>dist</code> after compiler changes, and generated files changing on every build.</li>
+<li>Hunting for generated code: <code>find /</code> scans of 115–120s, several in vmr and dev-machine.</li>
+<li>Undocumented Wix infrastructure facts.</li>
+<li>Codebot rounds: 14 relay prompts in dev-machine.</li>
+<li>Deploy freezes and slow package publishing.</li>
+</ul></div>
+<div class="card"><h3><span class="bad">New on Coder</span></h3><ul>
+<li>Cold worktrees: every coderplex worktree starts with nothing installed or built.</li>
+<li>Parallel sessions contending for the same machine and files.</li>
+<li>Logins and previews that need a browser.</li>
+<li>Public internet blocked, including registry.npmjs.org.</li>
+<li>A stale git cache under <code>~/.coderplex</code>.</li>
+</ul></div>
+</div>
+
+<h3>The new Coder blockers in detail</h3>
+<div class="card">
+<h3>1. Cold worktrees (~10–12% of jay and dev-machine effort)</h3>
+<p>Each task gets a fresh worktree with no <code>node_modules</code> or <code>dist</code>.</p>
+<ul>
+<li><b>jay:</b> install + build cost 2–5 minutes per session (322s, 244s and then 122s again after a fast-forward, 161s, 128s). The install is cheap (18s); the build is the cost.</li>
+<li><b>dev-machine:</b> at least 8 sessions rediscovered the same <code>node_modules</code> symlink workaround. One session shipped without type-checking because the worktree had no dependencies. Another lost 4 minutes to <code>npm ci</code> and peer-dependency failures.</li>
+<li><b>vmr:</b> cold Bazel builds took 164–415s.</li>
+</ul>
+</div>
+<div class="card">
+<h3>2. Parallel sessions on one 8-CPU machine (~10–15% of jay effort)</h3>
+<ul>
+<li><b>Timeout flakes under load:</b> "5s timeouts while four suites were competing for the CPU". One session spent 447s re-running tests against the original compiler to prove a flake wasn't its own change.</li>
+<li><b>Port clashes:</b> another session's smoke test held port 4000.</li>
+<li><b>Merge conflicts on <code>design-log/index.md</code></b> in jay and dev-machine, with repeated "rebase again" prompts.</li>
+<li><b>DL-number collisions in every repo.</b> vmr renumbered twice (#0025→#0027, #0029→#0030), followed by a merge conflict. Two jay sessions worked on DL283 at the same time.</li>
+</ul>
+<p>What worked: coderplex inter-session messages (<code>coderplex-ctl sessions send</code>), and reading sibling worktrees directly.</p>
+</div>
+<div class="card">
+<h3>3. Logins and previews that need a browser (hours of wall time in vmr)</h3>
+<ul>
+<li>A builder-kit preview was blocked about 3.7 hours on a dpx login: the <code>!</code> command was typed with leading spaces, so it never ran.</li>
+<li>A Plazma role grant was blocked 3.5 hours because it needed a Back-Office cookie.</li>
+<li>Wix CLI device-code logins.</li>
+<li>Port 38999 had to be forwarded for the builder-kit Chrome extension.</li>
+<li>dev-machine's Yoshi local-override flow can't run on Coder at all ("run it on your Mac").</li>
+</ul>
+</div>
+<div class="card">
+<h3>4. Public internet blocked</h3>
+<p>From the workspace, registry.npmjs.org, ora.ai and jay-framework.dev all fail with "Connection reset by peer". The website agent-readiness audit stalled for 9 hours until the user ran it elsewhere and pasted the result. Example repos each carry their own copy of a lockfile registry-rewrite script.</p>
+</div>
+<div class="card">
+<h3>5. Finding things, again</h3>
+<p>Six or more <code>find /</code> scans of 114–120s each went to locating sibling repos and generated files. The <code>~/.coderplex</code> git cache was weeks old: one jay-brain answer was wrong because "caches are from late November".</p>
+</div>
+<div class="card">
+<h3>6. Process rules the user keeps repeating</h3>
+<p>On Coder the most repeated correction was "run <code>yarn confirm</code> before pushing": 5 times in jay, plus in wix. One skipped confirm became a CI type error. In vmr, ai-verify policy findings (about 50 in one session) triggered comment-only edits followed by full test reruns, about 6% of effort.</p>
+</div>
+
+<h3>Wasted test and build time</h3>
+<ul>
+<li><b>jay on Coder:</b> about 30–35% of test and build time looks avoidable. That's cold full builds in every worktree, repeated full dev-server runs (6+ in one session), reruns only to prove flakes, and 5 full <code>yarn build</code>s to surface type errors one at a time where a single <code>tsc</code> pass would show them all.</li>
+<li><b>vmr on Coder:</b> about 15 minutes in total. The agent nearly always ran the whole <code>//jay/jay-ci/...</code> suite: <code>--nocache_test_results</code> over all 43 targets to find one failing test, full reruns after comment-only fixes, and a foreground 590s timeout that killed a run.</li>
+</ul>
+
+<h2>Recommendations, highest payoff first</h2>
+<ol>
+<li><b>Warm worktrees on Coder.</b> Have coderplex create each worktree from a prebuilt snapshot of main: <code>node_modules</code>, <code>dist</code> and a warm Bazel output base, shared or copy-on-write. Until then, document the dev-machine symlink workaround in AGENTS.md. This removes 2–5 minutes per session and the "shipped without type-checking" risk.</li>
+<li><b>Make parallel sessions safe.</b>
+  <ul>
+  <li>Allocate DL numbers from a shared counter, and generate <code>design-log/index.md</code> instead of editing it by hand.</li>
+  <li>Make smoke-test ports configurable.</li>
+  <li>Raise or scale jay's 5–10s hydration and sandbox test timeouts.</li>
+  <li>Add a machine-wide semaphore so full suites and <code>yarn confirm</code> don't run 4–5 at a time.</li>
+  </ul></li>
+<li><b>Pre-provision auth and previews on the Coder workspace.</b> Set up long-lived dpx, Wix CLI, mcp-s and Back-Office sessions, and auto-forward port 38999. Teach agents to give login commands without leading spaces. Evidence: 3.5–3.7 hours of blocked wall time in vmr.</li>
+<li><b>jay: shorten the test loop. It's the biggest cost on both machines.</b>
+  <ul>
+  <li>Speed up or split the 90–120s dev-server suite and the 7–8 minute <code>yarn confirm</code>.</li>
+  <li>Fix the known flaky tests.</li>
+  <li>Document per-package rebuilds, and <code>tsc</code> for a full list of type errors.</li>
+  <li>Make generators write formatted, deterministic output.</li>
+  </ul></li>
+<li><b>Write maps and gotchas into CLAUDE.md / AGENTS.md.</b>
+  <ul>
+  <li>Sibling repo paths on both machines, with the git cache fetched automatically.</li>
+  <li>vmr generated-code paths.</li>
+  <li>vmr infrastructure gotchas: a <code>databag_config</code> key must exist in Dev Portal before deploy; changing the SDL cluster orphans Kafka consumer groups; ci-police requires <code>field_deprecated</code>; the unused-deps check.</li>
+  <li>Wix identity and scope setup.</li>
+  <li>For Bazel, run single targets with <code>--test_output=errors</code>.</li>
+  </ul></li>
+<li><b>Automate the PR loop.</b> Run <code>yarn confirm</code> in a pre-push hook and report the result; this answers the most repeated correction. Relay Codebot comments automatically and merge on green. Run ai-verify before the test pass, not after.</li>
+<li><b>Network.</b> Allowlist registry.npmjs.org and the project domains on Coder, or document that egress is blocked. Replace the per-repo lockfile rewrite scripts with one shared fixer. On the laptop, commit an <code>.npmrc</code> that sends only <code>@wix</code> packages through the Wix proxy.</li>
+<li><b>vmr: keep local Bazel healthy everywhere.</b> Add <code>tools</code> and <code>toolchains</code> to the Coder template's default sparse set, and make the pin-refresh wrapper fail loudly when it fails.</li>
+<li><b>Keep sessions short</b>, one task or one DL each. coderplex already does this, and it cut vmr's median context from 317k to 148k tokens.</li>
+</ol>
+
+
+<h2>Caveats</h2>
+<ul>
+<li>Lines per hour and PR counts are rough proxies, and task sizes differ between projects.</li>
+<li>The category percentages are reviewer estimates from reading the transcripts, not measurements.</li>
+<li>Some sessions mix several tasks, and idle gaps (the user away) were capped at 10 minutes when computing active time.</li>
+<li>The laptop vs Coder comparison is not controlled. The tasks differ, and Coder sessions also ran on a newer model (opus-5-5 vs mostly opus-4-8 for laptop vmr) with smaller sessions. The 1.39× gain reflects local Bazel, shorter sessions and the newer model together, not local Bazel alone.</li>
+<li>Coder results for small projects rest on few sessions (aiditor: 1, jay-brain: 3), so treat them as indications only.</li>
+</ul>
+</div>
+</body>
+</html>
