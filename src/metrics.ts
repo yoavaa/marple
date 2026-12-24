@@ -16,6 +16,8 @@ import {
   segmentSignatures,
   TOOL_TIMEOUT,
   wideSearchSegment,
+  authSegment,
+  isAuthError,
 } from "./friction.ts";
 
 export const USER_WAIT_S = 900;
@@ -164,7 +166,12 @@ export class SessionAccumulator {
         const b = c.find((x) => x.type === "text" && typeof x.text === "string" && !x.text.startsWith("<"));
         if (b) text = b.text ?? null;
       }
-      if (text !== null) {
+      if (text !== null && text.startsWith("<bash-input>")) {
+        // A `!` command the human ran: a login here means a human had to step in (DL#03).
+        const cmd = text.replace(/^<bash-input>/, "").replace(/<\/bash-input>[\s\S]*$/, "");
+        const seg = authSegment(cmd);
+        if (seg) this.friction.add("auth", `user ran: ${normalizeCmd(seg, this.classifier)}`, "J", 0);
+      } else if (text !== null) {
         if (text.includes("[Request interrupted")) {
           this.interrupts++;
           this.afterInterrupt = true;
@@ -244,12 +251,17 @@ export class SessionAccumulator {
       else this.friction.add("slow_cmd", `${sig} (timed out)`, classCategory(cls), dur);
     } else if (isError && REJECTED.test(out)) {
       this.friction.add("error", "tool use rejected by the user", "E", dur);
+    } else if (isError && isAuthError(out)) {
+      this.friction.add("auth", `${p.name.toLowerCase()}: ${normalizeError(out)}`, "J", dur);
     } else if (isError) {
       const esig = normalizeError(out);
       if (isContention(out)) this.friction.add("contention", esig, "K", dur);
       else this.friction.add("error", `${p.name.toLowerCase()}: ${esig}`, errorCategory(esig), dur);
     } else if ((p.name === "Grep" || p.name === "Glob") && dur > 60) {
       this.friction.add("wide_search", `${p.name.toLowerCase()} over 60s`, "C", dur);
+    } else if (isBash && cls && authSegment(p.cmd)) {
+      // A login or auth check (including waiting on a browser login): J, never a B rerun.
+      this.friction.add("auth", normalizeCmd(authSegment(p.cmd)!, this.classifier), "J", dur);
     } else if (isBash && cls) {
       if (isWideSearch(p.cmd) || (cls === "explore" && dur > 60)) this.friction.add("wide_search", sig, "C", dur);
       else if (cls === "ci") this.friction.add("ci_wait", sig, "F", dur);

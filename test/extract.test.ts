@@ -213,7 +213,8 @@ cat > /dev/null
 cat <<'JSON'
 {"is_error":false,"result":"","modelUsage":{"claude-sonnet-5-5":{}},"usage":{"input_tokens":5,"cache_creation_input_tokens":120000,"output_tokens":900},
  "structured_output":{"outcome":"shipped","blockers":[{"summary":"vitest suite slow on every change","cat":"A","minutes_lost":25,"evidence":"yarn vitest run, 40s x 12"}],
-  "one_fix":"add a fast targeted test script","missing_knowledge":"which tests cover the loader","repeated_rules":["run yarn confirm before pushing"]}}
+  "one_fix":"add a fast targeted test script","missing_knowledge":"which tests cover the loader","repeated_rules":["run yarn confirm before pushing"],
+  "access_issues":[{"tool":"wix cli","kind":"missing_credential","resolved_by":"user","minutes_lost":30,"summary":"site token missing until the user provided one"}]}}
 JSON
 `,
   );
@@ -238,8 +239,11 @@ JSON
   const args = readFileSync(join(ws.home, "iargs.txt"), "utf8");
   assert.match(args, /--resume 66666666-6666-4666-8666-666666666666 --fork-session/);
   assert.match(args, /--tools  --strict-mcp-config/, "no tools for the interview");
+  assert.deepEqual(r.interview?.access_issues.map((a) => [a.tool, a.resolved_by]), [["wix cli", "user"]]);
   const again = await runInterviews({ minAgentMin: 1, max: 5, yes: true, config: {}, quiet: true });
   assert.equal(again.sessions, 0, "already interviewed");
+  const redo = await runInterviews({ minAgentMin: 1, max: 5, yes: false, config: {}, quiet: true, redo: true });
+  assert.equal(redo.sessions, 1, "--reinterview selects it again");
   delete process.env.MARPLE_CLAUDE_BIN;
 });
 
@@ -249,4 +253,28 @@ test("parallel tool calls share one wall-clock wait (counted once)", async () =>
   const { record: r } = await extractSession(ws.write("-w-par", "77777777-7777-4777-8777-777777777777", t));
   assert.equal(r.tools.bash_s.explore, 96, "not 3 x 96");
   assert.equal(fr(r, "wide_search").reduce((n, f) => n + f.s, 0), 96);
+});
+
+test("DL#03 auth friction: login commands, auth errors, user ! logins; sandbox denials are not auth", async () => {
+  const ws = useWorkspace();
+  const t = new T()
+    .human("publish the page")
+    .bash("mcp-s-cli check-auth", 2)
+    .bash("coderplex-ctl setup ask browser --title 'Log in to Wix'", 300)
+    .bash("coderplex-ctl setup ask browser --title 'Log in to Wix'", 200) // a rerun of a login wait: still auth, not B
+    .bash("npx wix publish", 4, { error: true, out: "Error: 401 Unauthorized - token expired, run wix login" })
+    .bash("cat /etc/shadow", 1, { error: true, out: "cat: /etc/shadow: Permission denied" }) // no auth context
+    .human("<bash-input>wix login</bash-input>")
+    .turn(600_000);
+  const { record: r } = await extractSession(ws.write("-w-auth", "88888888-8888-4888-8888-888888888888", t));
+  const auth = fr(r, "auth").map((f) => [f.sig, f.n, f.s]);
+  assert.deepEqual(auth.sort(), [
+    ["bash: error: <n> unauthorized - token expired, run wix login", 1, 4],
+    ["coderplex-ctl setup ask browser --title <str>", 2, 500],
+    ["mcp-s-cli check-auth", 1, 2],
+    ["user ran: wix login", 1, 0],
+  ]);
+  assert.equal(fr(r, "rerun").length, 0);
+  assert.equal(fr(r, "error").length, 1, "the sandbox permission denial stays a plain error");
+  assert.equal(r.interaction.human_prompts, 1, "a ! command is not a prompt");
 });

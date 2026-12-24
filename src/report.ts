@@ -101,6 +101,10 @@ export interface ReportData {
   papercuts_by_sessions: Papercut[];
   corrections: { summary: string; cat: Category; n: number; sessions: number; projects: string[] }[];
   recurring_commands: { sig: string; sessions: number; runs: number; projects: string[]; examples: string[] }[];
+  access: {
+    friction: Papercut[];
+    interview_issues: { tool: string; kind: string; sessions: number; user_resolved: number; unresolved: number; minutes: number; examples: string[] }[];
+  };
   categories: { project: string; env: string; by_cat: Partial<Record<Category, { min: number; sessions: number }>> }[];
   outliers: { by_agent_h_per_pr: Outlier[]; by_input_per_pr: Outlier[]; by_friction: Outlier[] };
   interviews: { session_id: string; project: string; outcome: string; blockers: { summary: string; cat: Category; minutes_lost: number }[]; one_fix: string }[];
@@ -242,6 +246,25 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
     .slice(0, top)
     .map((e) => ({ ...e, projects: [...e.projects].sort() }));
 
+  // DL#03: logins, credentials, permissions — deterministic friction plus what interviews reported.
+  const issues = new Map<string, { tool: string; kind: string; sessions: number; user_resolved: number; unresolved: number; minutes: number; examples: string[] }>();
+  for (const r of rs) {
+    for (const a of r.interview?.access_issues ?? []) {
+      const key = `${a.tool.toLowerCase()}\u0000${a.kind}`;
+      const e = issues.get(key) ?? { tool: a.tool, kind: a.kind, sessions: 0, user_resolved: 0, unresolved: 0, minutes: 0, examples: [] };
+      e.sessions++;
+      if (a.resolved_by === "user") e.user_resolved++;
+      if (a.resolved_by === "unresolved") e.unresolved++;
+      e.minutes += a.minutes_lost;
+      if (e.examples.length < 3) e.examples.push(r.session_id);
+      issues.set(key, e);
+    }
+  }
+  const access = {
+    friction: cuts.filter((p) => p.kind === "auth").sort((a, b) => b.total_s - a.total_s || b.sessions - a.sessions).slice(0, top),
+    interview_issues: [...issues.values()].sort((a, b) => b.minutes - a.minutes),
+  };
+
   const categories = [...groups.entries()].map(([k, g]) => {
     const [project, env] = k.split("\u0000");
     const by: Partial<Record<Category, { min: number; sessions: number }>> = {};
@@ -285,6 +308,7 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
     papercuts_by_sessions: bySessions,
     corrections,
     recurring_commands,
+    access,
     categories,
     outliers: {
       by_agent_h_per_pr: ranked((r) => r.time.agent_s / deliverables(r)),
@@ -350,6 +374,15 @@ export function renderMarkdown(d: ReportData): string {
   L.push("", "## Recurring commands (≥ 3 sessions; scripts, docs or fixes waiting to happen)", "");
   if (!d.recurring_commands.length) L.push("(none)");
   for (const c of d.recurring_commands) L.push(`- \`${cell(c.sig)}\`: ${c.sessions} sessions, ${c.runs} runs (${c.projects.join(", ")}) e.g. ${c.examples.map(short).join(" ")}`);
+  L.push("", "## Access: logins, credentials, permissions (J)", "");
+  if (!d.access.friction.length && !d.access.interview_issues.length) L.push("(none recorded)");
+  for (const p of d.access.friction) L.push(`- \`${cell(p.sig)}\`: ${min(p.total_s)}, ×${p.n}, ${p.sessions} sessions (${p.projects.join(", ")}) e.g. ${p.examples.map(short).join(" ")}`);
+  if (d.access.interview_issues.length) {
+    L.push("", "From interviews (self-reported):", "");
+    for (const i of d.access.interview_issues) {
+      L.push(`- ${i.tool} [${i.kind}]: ${i.sessions} sessions, ~${i.minutes}m; a human stepped in ${i.user_resolved}×, unresolved ${i.unresolved}× e.g. ${i.examples.map(short).join(" ")}`);
+    }
+  }
   L.push("", "## Friction by category (minutes · sessions; excludes cold_start and ask_user)", "");
   const cats: Category[] = ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "I"];
   L.push(`| project | env | ${cats.join(" | ")} |`);

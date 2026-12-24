@@ -17,7 +17,7 @@ import { runInterviews } from "./interview.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
 // Bump when extraction rules change: older records are re-extracted by --all (summaries are kept).
-export const EXTRACTOR_VERSION = 8;
+export const EXTRACTOR_VERSION = 9;
 
 export interface HookInput {
   session_id: string;
@@ -194,6 +194,7 @@ async function main(): Promise<void> {
       "min-agent-min": { type: "string", default: "10" },
       max: { type: "string", default: "20" },
       yes: { type: "boolean", default: false },
+      reinterview: { type: "boolean", default: false },
     },
   });
   const config = loadConfig();
@@ -219,8 +220,9 @@ async function main(): Promise<void> {
   } else if (values.all) {
     const stats = await backfill({ config, withSummary, quiet: values.quiet, forceSummary: values["force-summary"] });
     process.stdout.write(JSON.stringify(stats) + "\n");
-    if (values.interview) {
+    if (values.interview || values.reinterview) {
       const res = await runInterviews({
+        redo: values.reinterview,
         since: values.since,
         projects: values.project?.flatMap((p) => p.split(",")),
         minAgentMin: Number(values["min-agent-min"]),
@@ -232,7 +234,7 @@ async function main(): Promise<void> {
       process.stdout.write(JSON.stringify(res) + "\n");
     }
   } else {
-    process.stderr.write("usage: extract.ts --hook-input FILE | --transcript PATH [--print] | --all [--no-summary] [--force-summary] [--quiet] [--interview [--since D] [--project P] [--min-agent-min N] [--max N] [--yes]]\n");
+    process.stderr.write("usage: extract.ts --hook-input FILE | --transcript PATH [--print] | --all [--no-summary] [--force-summary] [--quiet] [--interview [--since D] [--project P] [--min-agent-min N] [--max N] [--reinterview] [--yes]]\n");
     process.exitCode = 2;
   }
 }

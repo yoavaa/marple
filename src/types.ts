@@ -13,7 +13,8 @@ export type FrictionKind =
   | "interrupt"
   | "correction"
   | "ask_user"
-  | "contention";
+  | "contention"
+  | "auth";
 
 export type BashClass = "test" | "build" | "install" | "ci" | "explore" | "other";
 
@@ -45,12 +46,21 @@ export interface InterviewBlocker {
   evidence: string;
 }
 
+export interface AccessIssue {
+  tool: string;
+  kind: "missing_login" | "expired" | "missing_credential" | "missing_permission" | "network_or_vpn";
+  resolved_by: "agent" | "user" | "unresolved";
+  minutes_lost: number;
+  summary: string;
+}
+
 export interface Interview {
   outcome: "shipped" | "partial" | "abandoned" | "exploration";
   blockers: InterviewBlocker[];
   one_fix: string;
   missing_knowledge: string;
   repeated_rules: string[];
+  access_issues: AccessIssue[];
   model: string;
   tokens: { input: number; output: number };
   at: string;

@@ -28,8 +28,22 @@ export const INTERVIEW_SCHEMA = {
     one_fix: { type: "string" },
     missing_knowledge: { type: "string" },
     repeated_rules: { type: "array", items: { type: "string" } },
+    access_issues: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          tool: { type: "string" },
+          kind: { type: "string", enum: ["missing_login", "expired", "missing_credential", "missing_permission", "network_or_vpn"] },
+          resolved_by: { type: "string", enum: ["agent", "user", "unresolved"] },
+          minutes_lost: { type: "number" },
+          summary: { type: "string" },
+        },
+        required: ["tool", "kind", "resolved_by", "minutes_lost", "summary"],
+      },
+    },
   },
-  required: ["outcome", "blockers", "one_fix", "missing_knowledge", "repeated_rules"],
+  required: ["outcome", "blockers", "one_fix", "missing_knowledge", "repeated_rules", "access_issues"],
 };
 
 const PROMPT = `Session retrospective for a velocity metrics tool. Answer only from what happened in this
@@ -43,9 +57,16 @@ names are fine). Do not continue the original task.
   an honest estimate of minutes lost, and short evidence (≤20 words: which command or moment).
 - one_fix: the one change to the repo, environment or docs that would have saved the most time (≤25 words).
 - missing_knowledge: what you had to discover that should have been written down (≤25 words).
-- repeated_rules: rules the human had to tell you more than once (≤15 words each), or [].`;
+- repeated_rules: rules the human had to tell you more than once (≤15 words each), or [].
+- access_issues: every time a tool or service needed a login, token, credential, permission or VPN
+  that was missing, expired or wrong — including ones that surfaced indirectly (a 404 or empty result
+  that turned out to be missing access). For each: tool, kind (missing_login | expired |
+  missing_credential | missing_permission | network_or_vpn), resolved_by (agent | user | unresolved:
+  "user" when the human had to log in, grant or provide something), minutes_lost, and a ≤20-word
+  summary with no secrets. [] if none.`;
 
 export interface InterviewOptions {
+  redo?: boolean; // --reinterview: ask again even if the session already has an interview
   since?: string;
   projects?: string[];
   minAgentMin: number;
@@ -60,7 +81,7 @@ export function selectForInterview(all: SessionRecord[], o: Omit<InterviewOption
     .filter(
       (r) =>
         !r.synced_from &&
-        !r.interview &&
+        (o.redo || !r.interview) &&
         r.is_interactive &&
         r.time.agent_s >= o.minAgentMin * 60 &&
         (!o.since || (r.time.start ?? "") >= o.since) &&
@@ -101,7 +122,17 @@ export async function runInterviews(o: InterviewOptions): Promise<Record<string,
       const a = res.structured as Omit<Interview, "model" | "tokens" | "at"> | null;
       if (!a || !Array.isArray(a.blockers)) throw new Error("no structured interview answer");
       const fresh = readRecord(r.session_id) ?? r;
-      writeRecord({ ...fresh, interview: { ...a, blockers: a.blockers.slice(0, 3), model: res.model, tokens: res.tokens, at: new Date().toISOString() } });
+      writeRecord({
+        ...fresh,
+        interview: {
+          ...a,
+          blockers: a.blockers.slice(0, 3),
+          access_issues: a.access_issues ?? [],
+          model: res.model,
+          tokens: res.tokens,
+          at: new Date().toISOString(),
+        },
+      });
       used.input += res.tokens.input;
       used.output += res.tokens.output;
       done++;

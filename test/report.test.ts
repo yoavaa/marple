@@ -26,7 +26,7 @@ function rec(o: {
     transcript_path: `/t/${id}.jsonl`,
     extracted_at: "2026-12-24T00:00:00Z",
     transcript_mtime: 0,
-    extractor_version: 8,
+    extractor_version: 9,
     source: "backfill",
     synced_from: null,
     end_reasons: [],
@@ -111,4 +111,16 @@ test("recurring commands: same workaround in 3+ sessions surfaces; plain git is 
   const ws = { "ln -s $<path> <path>": 1, "git status": 5 };
   const d = aggregate([rec({ commands: ws }), rec({ commands: ws }), rec({ commands: ws, project: "dm" }), rec({ commands: { "yarn build": 1 } })]);
   assert.deepEqual(d.recurring_commands.map((c) => [c.sig, c.sessions, c.projects]), [["ln -s $<path> <path>", 3, ["dm", "jay"]]]);
+});
+
+test("DL#03 access section: auth friction and interview access issues", () => {
+  const withIv = rec({ friction: [f("auth", "coderplex-ctl setup ask browser --title <str>", 500, "J", 2)] });
+  withIv.interview = {
+    outcome: "shipped", blockers: [], one_fix: "", missing_knowledge: "", repeated_rules: [], model: "m", tokens: { input: 0, output: 0 }, at: "",
+    access_issues: [{ tool: "Wix CLI", kind: "missing_credential", resolved_by: "user", minutes_lost: 150, summary: "site token" }],
+  };
+  const d = aggregate([withIv, rec({ friction: [f("auth", "mcp-s-cli check-auth", 2, "J")] })]);
+  assert.deepEqual(d.access.friction.map((p) => p.sig), ["coderplex-ctl setup ask browser --title <str>", "mcp-s-cli check-auth"]);
+  assert.deepEqual(d.access.interview_issues.map((i) => [i.tool, i.sessions, i.user_resolved, i.minutes]), [["Wix CLI", 1, 1, 150]]);
+  assert.match(renderMarkdown(d), /## Access: logins, credentials, permissions/);
 });

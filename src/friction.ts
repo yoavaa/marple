@@ -167,3 +167,24 @@ export function segmentSignatures(cmd: string, classifier: Classifier): string[]
     .map((seg) => normalizeCmd(seg, classifier))
     .filter((sig) => sig !== "<empty>");
 }
+
+// DL#03: access and login friction (category J).
+const AUTH_CMD =
+  /(^|[\s/])([\w.-]*login\b|[\w-]*check-auth\b|gh auth\b|npm (login|whoami|adduser)\b|gcloud auth\b|az login\b|aws sso\b|coderplex-ctl setup ask browser\b|op signin\b|vault login\b|docker login\b|kubectl auth\b)/i;
+const AUTH_STRONG =
+  /\b(401|unauthori[sz]ed|not logged in|login required|please (log|sign) ?in|token (has )?expired|expired token|session (has )?expired|invalid (api )?(key|token|credentials)|missing (token|credentials?|api key)|no credentials|authentication (failed|required))\b/i;
+const AUTH_PERMISSION = /\b(403|forbidden|permission denied|access denied|not authori[sz]ed)\b/i;
+const AUTH_CONTEXT = /\b(token|login|log in|credentials?|role|scope|oauth|auth\w*|api key|sso|grant)\b/i;
+
+export function authSegment(cmd: string): string | null {
+  return segments(stripPrefixes(cmd)).find((s) => AUTH_CMD.test(s)) ?? null;
+}
+
+export function isAuthCommand(cmd: string): boolean {
+  return authSegment(cmd) !== null;
+}
+
+// Permission phrases need an auth word nearby: a sandbox "permission denied" on a file is not a login problem.
+export function isAuthError(text: string): boolean {
+  return AUTH_STRONG.test(text) || (AUTH_PERMISSION.test(text) && AUTH_CONTEXT.test(text));
+}
