@@ -124,3 +124,14 @@ test("DL#03 access section: auth friction and interview access issues", () => {
   assert.deepEqual(d.access.interview_issues.map((i) => [i.tool, i.sessions, i.user_resolved, i.minutes]), [["Wix CLI", 1, 1, 150]]);
   assert.match(renderMarkdown(d), /## Access: logins, credentials, permissions/);
 });
+
+test("html: report markdown renders tables, lists, quotes and escapes", async () => {
+  const { markdownToHtml, page } = await import("../src/html.ts");
+  const md = "# Marple report: x\n> *Named after Miss Marple*\n\n## KPIs\n| a | b |\n|---|---|\n| `x\\|y` | **2** <script> |\n\n- one\n  more\n- two\n";
+  const { title, body } = markdownToHtml(md);
+  assert.equal(title, "Marple report: x");
+  assert.match(body, /<table>.*<th>a<\/th>.*<code>x\|y<\/code>.*<strong>2<\/strong> &lt;script&gt;/s);
+  assert.match(body, /<blockquote><em>Named after Miss Marple<\/em><\/blockquote>/);
+  assert.match(body, /<ul><li>one<br>more<\/li><li>two<\/li><\/ul>/);
+  assert.match(page(md), /<!doctype html>/);
+});
