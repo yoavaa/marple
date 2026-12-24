@@ -104,6 +104,7 @@ export class SessionAccumulator {
   lastRun = new Map<string, { t: number; edits: number }>();
   coldStartS = 0;
   commands = new Map<string, number>();
+  busyUntil = { main: 0, sub: 0 }; // wall-clock union per thread: parallel calls share one wait
   afterInterrupt = false;
   subagents = 0;
   unknownTypes: Record<string, number> = {};
@@ -191,7 +192,16 @@ export class SessionAccumulator {
   }
 
   private onToolResult(p: Pending, isError: boolean, out: string, t: number | null): void {
-    let dur = p.t !== null && t !== null ? Math.max(0, t - p.t) : 0;
+    const raw = p.t !== null && t !== null ? Math.max(0, t - p.t) : 0;
+    // Parallel tool calls from one message all report the full shared wait (✅ seen on real data:
+    // three `cat`s at 96s each). Count only the part of [start, end] not already counted on this thread.
+    const lane = p.sub ? "sub" : "main";
+    let dur = raw;
+    if (p.t !== null && t !== null) {
+      dur = Math.max(0, t - Math.max(p.t, this.busyUntil[lane]));
+      if (raw <= USER_WAIT_S) this.busyUntil[lane] = Math.max(this.busyUntil[lane], t);
+    }
+    if (raw > USER_WAIT_S) dur = raw; // outliers are judged on their own length below
     if (p.name === "AskUserQuestion") {
       this.friction.add("ask_user", "agent asked the user", "E", Math.min(dur, USER_WAIT_S));
       return;

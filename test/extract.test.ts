@@ -28,6 +28,7 @@ test("normalizeCmd groups the same papercut across worktrees", () => {
   // scripts: noise segments (cd/echo/loops/assignments) are skipped, the build/test segment wins
   assert.equal(normalizeCmd('cd /r\necho "=== a ==="; bazel build //jay/jay-ci:all 2>&1 | tail -5'), "bazel build <path>");
   assert.equal(normalizeCmd("gh pr checks 35448 --watch"), "gh pr checks <n> --watch");
+  assert.equal(normalizeCmd("timeout 600 bazel test //jay/...:all --test_output=errors"), "bazel test <path> --test_output=<v>");
 });
 
 test("heredoc bodies are not commands; wide-search signature is the find segment", () => {
@@ -45,6 +46,8 @@ test("classifier and error categories", () => {
   assert.equal(c.classify("bazel build //x"), "build");
   assert.equal(c.classify("npm ci"), "install");
   assert.equal(c.classify("gh run watch 1"), "ci");
+  assert.equal(c.classify("gh pr view 12 --json body"), "other", "reading a PR is not waiting on CI");
+  assert.equal(c.classify("timeout 300 yarn vitest run"), "test");
   assert.equal(c.classify("cd /w\necho hi; grep -rn foo ."), "explore");
   assert.equal(c.classify("node scripts/x.js"), "other");
   assert.equal(new Classifier({ classify: { test: ["^make check"] } }).classify("make check"), "test");
@@ -237,4 +240,12 @@ JSON
   const again = await runInterviews({ minAgentMin: 1, max: 5, yes: true, config: {}, quiet: true });
   assert.equal(again.sessions, 0, "already interviewed");
   delete process.env.MARPLE_CLAUDE_BIN;
+});
+
+test("parallel tool calls share one wall-clock wait (counted once)", async () => {
+  const ws = useWorkspace();
+  const t = new T().human("look around").parallel(["cat a.java", "cat b.java", "cat c.java"], 96).turn(100_000);
+  const { record: r } = await extractSession(ws.write("-w-par", "77777777-7777-4777-8777-777777777777", t));
+  assert.equal(r.tools.bash_s.explore, 96, "not 3 x 96");
+  assert.equal(fr(r, "wide_search").reduce((n, f) => n + f.s, 0), 96);
 });

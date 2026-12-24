@@ -17,7 +17,7 @@ import { runInterviews } from "./interview.ts";
 import type { MarpleConfig, SessionRecord } from "./types.ts";
 
 // Bump when extraction rules change: older records are re-extracted by --all (summaries are kept).
-export const EXTRACTOR_VERSION = 5;
+export const EXTRACTOR_VERSION = 7;
 
 export interface HookInput {
   session_id: string;

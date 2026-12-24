@@ -64,7 +64,11 @@ async function main(): Promise<void> {
   const rec = listRecords().find((r) => r.session_id.startsWith(values.session!));
   if (!rec) throw new Error(`no record for session ${values.session}`);
   if (rec.synced_from || !existsSync(rec.transcript_path)) {
-    throw new Error(`transcript not on this machine (${rec.synced_from ? `synced from ${rec.synced_from}` : "deleted"}): ${rec.transcript_path}`);
+    throw new Error(
+      rec.synced_from
+        ? `transcript is on remote ${rec.synced_from}: run show.ts there through its exec prefix (see SKILL.md)`
+        : `transcript deleted (retention?): ${rec.transcript_path}`,
+    );
   }
   let lines = await timeline(rec.transcript_path);
   if (values.grep) {

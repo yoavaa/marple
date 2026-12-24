@@ -5,7 +5,7 @@ const DEFAULT_CLASSIFY: Record<Exclude<BashClass, "other" | "explore">, RegExp[]
   test: [/\b(vitest|jest|playwright|bazel test|yarn test|npm test|npm run test|node --test|yarn confirm|UPDATE_FIXTURES|pytest)\b/],
   build: [/\b(bazel build|tsc|yarn build|npm run build|vite build|build:)/],
   install: [/\b(npm (i|install|ci)|yarn install|pnpm install|install-all)\b/, /^yarn\s*$/],
-  ci: [/\b(gh pr (checks|view)|gh run|statusCheckRollup)\b/, /\bsleep ([5-9]|\d{2,})\b/],
+  ci: [/\b(gh pr checks|gh run (watch|view|list)|statusCheckRollup)\b/, /\bsleep ([5-9]|\d{2,})\b/],
 };
 const NOISE =
   /^(cd|echo|printf|export|source|set|unset|true|false|:|#|for|while|until|if|fi|do|done|then|else|elif|case|esac|\[|\[\[|local|return|exit|break|continue|wait|mkdir|sleep\s+[0-4](\s|$))(\s|$)|^[A-Za-z_]\w*=/;
@@ -21,7 +21,9 @@ export function stripPrefixes(cmd: string): string {
     if (!m) break;
     c = c.slice(m[0].length);
   }
-  return c.replace(/^([A-Z_][A-Z0-9_]*=\S*\s+)+/, "");
+  c = c.replace(/^([A-Z_][A-Z0-9_]*=\S*\s+)+/, "");
+  // Wrappers that don't change what runs: timeout 600 bazel test … → bazel test …
+  return c.replace(/^((timeout|gtimeout)\s+(-\S+\s+)*\d+[smh]?|time|nice|nohup|command)\s+/, "");
 }
 
 export class Classifier {

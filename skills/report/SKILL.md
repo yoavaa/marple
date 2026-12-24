@@ -49,7 +49,12 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
      ```bash
      node "$M/src/show.ts" --session <id-prefix> --grep "<regex for the signature>" --context 3
      ```
-     Confirm the actual cause: a flaky test, a missing doc, a cold cache, a slow tool, or the agent's own habit. Sessions synced from another machine have no local transcript; say so instead of guessing.
+     Confirm the actual cause: a flaky test, a missing doc, a cold cache, a slow tool, or the agent's own habit.
+     For sessions synced from a remote (`synced_from` set), the transcript lives there. Run the same command through that remote's `exec` prefix from `~/.marple/config.json`, using the remote's `~/.marple/plugin-root`:
+     ```bash
+     <exec> bash -lc 'node "$(cat ~/.marple/plugin-root)/src/show.ts" --session <id> --grep "<regex>"'
+     ```
+   - Tool durations include any wait the call sat in, such as a permission prompt or the user. A plain read (`cat`, `ls`) over 60s is almost always a wait, not slowness; call it that.
    - Assign a category from the taxonomy below, and estimate its share of agent time from the table numbers.
    - Propose the fix in this order of preference: **validation** (a check that catches it early) → **documentation** (CLAUDE.md, a guide) → **new tooling**.
    - **Recurring commands** (the table of commands seen in 3 or more sessions): look for workarounds the agents keep rediscovering, such as a symlink, an auth check, a registry lookup or killing a stale server. Each one is a script, a doc line or a fix waiting to happen, even though no single run was slow.

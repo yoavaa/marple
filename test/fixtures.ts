@@ -81,6 +81,24 @@ export class T {
     return this;
   }
 
+  // Several tool calls issued in one message: all start now, results arrive after `seconds` each.
+  parallel(commands: string[], seconds: number): this {
+    const ids = commands.map(() => `toolu_${++this.n}`);
+    this.recs.push({
+      ...this.base("assistant"),
+      message: {
+        id: `msg_${++this.n}`, model: "claude-opus-5-5", role: "assistant",
+        content: commands.map((command, i) => ({ type: "tool_use", id: ids[i], name: "Bash", input: { command } })),
+        usage: { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 },
+      },
+    });
+    this.tick(seconds);
+    for (const id of ids) {
+      this.recs.push({ ...this.base("user"), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: false, content: "" }] } });
+    }
+    return this;
+  }
+
   bash(command: string, seconds: number, opts: { out?: string; error?: boolean } = {}): this {
     return this.tool("Bash", { command }, seconds, opts);
   }
