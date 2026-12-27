@@ -1,10 +1,7 @@
 // CLI: SessionRecords → KPI, time, papercut, category and outlier tables (DL#02 "Report skill" step 2).
 // Deterministic on purpose: the skill adds interpretation, this file owns the numbers.
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { isMain, listRecords, sessionsDir } from "./store.ts";
+import { cleanupPeriodDays, isMain, listRecords, sessionsDir } from "./store.ts";
 import type { BashClass, Category, FrictionKind, SessionRecord } from "./types.ts";
 
 export interface ReportOptions {
@@ -195,14 +192,8 @@ function outlier(r: SessionRecord): Outlier {
 }
 
 function retentionWarning(): string | null {
-  const f = join(homedir(), ".claude", "settings.json");
-  try {
-    const s = existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as { cleanupPeriodDays?: number }) : {};
-    if (!s.cleanupPeriodDays) return "cleanupPeriodDays is not set in ~/.claude/settings.json: transcripts are deleted after 30 days, so backfill and deep dives can't reach older sessions.";
-  } catch {
-    return null;
-  }
-  return null;
+  if (cleanupPeriodDays()) return null;
+  return "cleanupPeriodDays is not set in ~/.claude/settings.json: transcripts are deleted after 30 days, so backfill and deep dives can't reach older sessions.";
 }
 
 export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportData {

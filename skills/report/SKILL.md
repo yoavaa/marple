@@ -16,6 +16,8 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
 
 ## Steps
 
+0. **Check setup.** Run `node "$M/src/status.ts"`. If `records.total` is 0, or `hook.last_hook_record` is null while `records.local > 0` (the hook has never fired), stop and run the `/marple:setup` skill first. Otherwise, go on.
+
 1. **Pull remote records.** If `~/.marple/config.json` has `remotes`, run:
    ```bash
    node "$M/src/sync.ts"

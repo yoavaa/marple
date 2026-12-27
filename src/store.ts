@@ -7,6 +7,7 @@ import type { MarpleConfig, SessionRecord } from "./types.ts";
 
 export const marpleHome = (): string => process.env.MARPLE_HOME ?? join(homedir(), ".marple");
 export const projectsDir = (): string => process.env.MARPLE_CLAUDE_PROJECTS ?? join(homedir(), ".claude", "projects");
+export const claudeSettingsPath = (): string => process.env.MARPLE_CLAUDE_SETTINGS ?? join(homedir(), ".claude", "settings.json");
 export const sessionsDir = (): string => join(marpleHome(), "sessions");
 export const hookInputsDir = (): string => join(marpleHome(), "hook-inputs");
 
@@ -33,6 +34,18 @@ export function loadConfig(): MarpleConfig {
   } catch (e) {
     log(`config.json unreadable: ${(e as Error).message}`);
     return {};
+  }
+}
+
+// Claude Code deletes transcripts older than this (default 30 when unset); null when unset or unreadable.
+export function cleanupPeriodDays(): number | null {
+  try {
+    const f = claudeSettingsPath();
+    if (!existsSync(f)) return null;
+    const v = (JSON.parse(readFileSync(f, "utf8")) as { cleanupPeriodDays?: unknown }).cleanupPeriodDays;
+    return typeof v === "number" ? v : null;
+  } catch {
+    return null;
   }
 }
 

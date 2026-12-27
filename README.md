@@ -12,12 +12,66 @@ The workflow has four steps:
 
 ```mermaid
 flowchart LR
-  M[1. Measure<br/>SessionEnd hook] --> R[2. Report<br/>/marple:report]
+  M[1. Set up and measure<br/>/marple:setup + SessionEnd hook] --> R[2. Report<br/>/marple:report]
   R --> P[3. Present<br/>stats and issues]
   R --> F[4. Plan<br/>fixes and improvements]
 ```
 
-Status: release 1 is implemented ([DL#02](design-log/02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md)), and so is access and login friction ([DL#03](design-log/03%20-%20Access%20and%20login%20friction.md)). The research behind it is in [DL#01](design-log/01%20-%20Agent%20velocity%20research.md).
+Status: release 1 is implemented ([DL#02](design-log/02%20-%20Release%201%20-%20session%20recorder%20and%20reports.md)), and so are access and login friction ([DL#03](design-log/03%20-%20Access%20and%20login%20friction.md)) and the setup skill ([DL#04](design-log/04%20-%20Setup%20skill.md)). The research behind it is in [DL#01](design-log/01%20-%20Agent%20velocity%20research.md).
+
+## Install
+
+Requires **Node ≥ 22.18**, which runs the `.ts` files directly. There is no build step and there are no runtime dependencies. The hook finds `node` itself through `PATH`, nvm, fnm or Homebrew.
+
+Install the plugin from GitHub:
+
+```bash
+claude plugin marketplace add yoavaa/marple
+claude plugin install marple@marple
+```
+
+Or, inside Claude Code:
+
+```text
+/plugin marketplace add yoavaa/marple
+/plugin install marple@marple
+```
+
+From then on, every session that ends is recorded. Then, in Claude Code, run:
+
+```text
+/marple:setup
+```
+
+Setup checks that the hook works, offers to keep transcripts longer, imports your past sessions, and connects other machines you run agents on, such as a Coder workspace. It can install marple there for you. It asks before changing anything. See [Usage, step 1](#1-set-up-and-measure).
+
+To get a newer version later:
+
+```bash
+claude plugin marketplace update marple
+```
+
+To work on marple itself, add your checkout as the marketplace instead: `claude plugin marketplace add /path/to/marple`.
+
+### Configuration (optional)
+
+`~/.marple/config.json`:
+
+```json
+{
+  "remotes": [{ "name": "coder-jay", "exec": "~/.coderplex/bin/coder ssh yoav/jay --" }],
+  "classify": { "test": ["my-test-cmd"] },
+  "summary": { "enabled": true, "model": "haiku" },
+  "interview": { "model": "sonnet" }
+}
+```
+
+- `remotes`: command prefixes that run a shell on another machine. `sync.ts` uses them to pull records.
+- `classify`: extra regexes for classifying Bash commands.
+- `summary`: turn off or change the model for the per-session summary.
+- `interview`: the model for optional agent interviews.
+
+Environment variables: `MARPLE_DISABLE=1` skips recording, `MARPLE_NO_SUMMARY=1` skips the summary call, and `MARPLE_HOME` moves the data folder (default `~/.marple`).
 
 ## How it works
 
@@ -92,67 +146,21 @@ The categories are first guesses. The report confirms or changes them.
 - agent-hours = the sum of turn durations
 - tokens are shown as input · output, never as dollars
 
-## Install
-
-Requires **Node ≥ 22.18**, which runs the `.ts` files directly. There is no build step and there are no runtime dependencies. The hook finds `node` itself through `PATH`, nvm, fnm or Homebrew.
-
-Install the plugin from GitHub:
-
-```bash
-claude plugin marketplace add yoavaa/marple
-claude plugin install marple@marple
-```
-
-Or, inside Claude Code:
-
-```text
-/plugin marketplace add yoavaa/marple
-/plugin install marple@marple
-```
-
-From then on, every session that ends is recorded. Install it on every machine you run agents on, such as your laptop and your Coder workspace.
-
-To get a newer version later:
-
-```bash
-claude plugin marketplace update marple
-```
-
-To work on marple itself, add your checkout as the marketplace instead: `claude plugin marketplace add /path/to/marple`.
-
-Set `cleanupPeriodDays` in your Claude Code settings above the default 30 days, so transcripts stay around long enough for backfill and deep dives.
-
-### Configuration (optional)
-
-`~/.marple/config.json`:
-
-```json
-{
-  "remotes": [{ "name": "coder-jay", "exec": "~/.coderplex/bin/coder ssh yoav/jay --" }],
-  "classify": { "test": ["my-test-cmd"] },
-  "summary": { "enabled": true, "model": "haiku" },
-  "interview": { "model": "sonnet" }
-}
-```
-
-- `remotes`: command prefixes that run a shell on another machine. `sync.ts` uses them to pull records.
-- `classify`: extra regexes for classifying Bash commands.
-- `summary`: turn off or change the model for the per-session summary.
-- `interview`: the model for optional agent interviews.
-
-Environment variables: `MARPLE_DISABLE=1` skips recording, `MARPLE_NO_SUMMARY=1` skips the summary call, and `MARPLE_HOME` moves the data folder (default `~/.marple`).
-
 ## Usage
 
-### 1. Measure
+### 1. Set up and measure
 
-Measuring is automatic once the plugin is installed. To import sessions that already exist on a machine, run a backfill once:
+Measuring is automatic once the plugin is installed: every session that ends is recorded.
 
-```bash
-node src/extract.ts --all
-```
+Run `/marple:setup` once after installing. It's safe to run again at any time, and later runs show what marple has recorded. It goes through these steps, skipping any that are already fine:
 
-The first run can take a few minutes, because each session gets one small Haiku summary call (~1k tokens).
+1. **Health:** checks node, and whether the hook has recorded sessions on this machine.
+2. **Retention:** Claude Code deletes transcripts after 30 days by default. Setup shows the disk cost and asks whether to keep them for 365 days.
+3. **Import:** imports past sessions that are still on disk, with a count and a token estimate first (one small Haiku summary per session). It then asks whether to also **interview** past sessions (see step 2 below).
+4. **Remotes:** asks whether you run agents on other machines. For each one, it adds a remote, installs marple there if you agree, and pulls that machine's history.
+5. **Overview:** sessions per project and machine, the date range, and anything still wrong.
+
+Ask "what has marple recorded?" or "is marple working?" any time to get the same overview.
 
 ### 2. Create a report with the skill
 
@@ -208,10 +216,11 @@ After the fixes land, run the report again on the following weeks and compare th
 
 ## Command reference
 
-All commands run from the plugin root.
+You don't need these for normal use, because the skills run them for you. They're here for development and debugging, and they run from the plugin root (a checkout of this repo).
 
 | Command | What it does |
 |---|---|
+| `node src/status.ts` | Health and history as JSON: hook, transcripts to import, records per project × env, retention, remotes |
 | `node src/extract.ts --all [--quiet] [--no-summary] [--force-summary]` | Backfill missing or stale records and summaries |
 | `node src/extract.ts --all --interview [--since D] [--project P] [--min-agent-min N] [--max N] [--reinterview] [--yes]` | Interview old sessions (a dry run with a token estimate unless `--yes`) |
 | `node src/extract.ts --transcript PATH --print` | Extract one transcript and print the record |

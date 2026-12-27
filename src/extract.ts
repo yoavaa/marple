@@ -80,7 +80,7 @@ export async function extractSession(
   return { record, digest: acc.digest() };
 }
 
-function summaryEnabled(config: MarpleConfig): boolean {
+export function summaryEnabled(config: MarpleConfig): boolean {
   return config.summary?.enabled !== false && process.env.MARPLE_NO_SUMMARY !== "1";
 }
 
@@ -99,6 +99,22 @@ export async function addSummary(rec: SessionRecord, digest: Digest, config: Mar
     log(`summary failed for ${rec.session_id}: ${(e as Error).message}`);
     return rec;
   }
+}
+
+export type TranscriptState = "new" | "stale" | "needs_summary" | "fresh";
+
+// What --all would do with this transcript (DL#04): shared by backfill() and status.ts so their counts agree.
+export function transcriptState(
+  transcriptPath: string,
+  existing: SessionRecord | null,
+  o: { withSummary: boolean; forceSummary?: boolean },
+): TranscriptState {
+  if (!existing) return "new";
+  if (existing.transcript_mtime < transcriptMtime(transcriptPath) || existing.extractor_version !== EXTRACTOR_VERSION || o.forceSummary) {
+    return "stale";
+  }
+  if (o.withSummary && !existing.summary && worthSummarizing(existing)) return "needs_summary";
+  return "fresh";
 }
 
 async function runHookInput(file: string, config: MarpleConfig, withSummary: boolean): Promise<void> {
@@ -146,21 +162,15 @@ export async function backfill(opts: {
   for (const [i, t] of all.entries()) {
     say(`\rmarple: extracting ${i + 1}/${all.length}`);
     try {
-      const existing = readRecord(basename(t, ".jsonl"));
-      const stale =
-        !existing ||
-        existing.transcript_mtime < transcriptMtime(t) ||
-        existing.extractor_version !== EXTRACTOR_VERSION ||
-        !!opts.forceSummary;
-      const needsSummary = opts.withSummary && existing && !existing.summary && worthSummarizing(existing);
-      if (!stale && !needsSummary) {
+      const state = transcriptState(t, readRecord(basename(t, ".jsonl")), opts);
+      if (state === "fresh") {
         stats.fresh++;
         continue;
       }
       const { record: extracted, digest } = await extractSession(t, { config: opts.config });
       const record = opts.forceSummary ? { ...extracted, summary: null, corrections: [] } : extracted;
       writeRecord(record);
-      if (stale) stats.extracted++;
+      if (state !== "needs_summary") stats.extracted++;
       if (opts.withSummary && !record.summary && worthSummarizing(record)) toSummarize.push({ record, digest });
     } catch (e) {
       stats.failed++;

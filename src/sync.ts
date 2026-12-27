@@ -17,6 +17,15 @@ export interface Remote {
 
 const NODE_LOOKUP = `NODE=$(command -v node || ls -d "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.local/share/fnm/aliases/default/bin/node /opt/homebrew/bin/node /usr/local/bin/node 2>/dev/null | tail -1)`;
 
+// plugin-root exists only after the extractor ran once there; a fresh install has only Claude Code's own record (DL#04).
+const INSTALL_PATH_FALLBACK = `[ -z "$ROOT" ] && [ -x "$NODE" ] && ROOT=$("$NODE" -e 'try{const p=require(process.env.HOME+"/.claude/plugins/installed_plugins.json").plugins;const k=Object.keys(p).find(k=>k.startsWith("marple@"));process.stdout.write(p[k][0].installPath)}catch{}')`;
+
+export const REMOTE_BACKFILL = `${NODE_LOOKUP}
+ROOT=$(cat ~/.marple/plugin-root 2>/dev/null)
+${INSTALL_PATH_FALLBACK}
+if [ -z "$ROOT" ] || [ ! -x "$NODE" ]; then echo '{"error":"marple not installed or node missing on remote"}'; exit 0; fi
+"$NODE" "$ROOT/src/extract.ts" --all --quiet`;
+
 function expand(exec: string): string {
   return exec.replace(/^~(?=\/)/, homedir());
 }
@@ -67,13 +76,7 @@ export async function syncRemote(remote: Remote, opts: { backfill?: boolean; ful
   ensureDirs();
   const stats: Record<string, number | string> = { remote: remote.name, pulled: 0, updated: 0, skipped: 0, conflicts: 0, invalid: 0 };
   if (opts.backfill) {
-    const out = await remoteRun(
-      remote,
-      `${NODE_LOOKUP}
-ROOT=$(cat ~/.marple/plugin-root 2>/dev/null)
-if [ -z "$ROOT" ] || [ ! -x "$NODE" ]; then echo '{"error":"marple not installed or node missing on remote"}'; exit 0; fi
-"$NODE" "$ROOT/src/extract.ts" --all --quiet`,
-    );
+    const out = await remoteRun(remote, REMOTE_BACKFILL);
     stats.remote_backfill = out.toString().trim().split("\n").pop() ?? "";
   }
   const since = !opts.full && existsSync(stampPath(remote.name)) ? Number(readFileSync(stampPath(remote.name), "utf8").trim()) : 0;
