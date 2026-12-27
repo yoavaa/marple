@@ -31,8 +31,9 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
 
 3. **Get the numbers.**
    ```bash
-   node "$M/src/report.ts" --since <YYYY-MM-DD> [--project p1,p2] [--env laptop,coder] --top 25
+   node "$M/src/report.ts" --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] --compare [--project p1,p2] [--env laptop,coder] --top 25
    ```
+   `--compare` adds the window of the same length right before this one as a baseline. If the user names a baseline ("vs November"), pass `--baseline-since D --baseline-until D` instead.
    Add `--format json` when you need exact values. The output contains:
    - KPIs per project × environment
    - time shares
@@ -42,6 +43,7 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
    - friction by category
    - outlier sessions
    - warnings
+   - **since the previous window:** KPI changes (only for rows with 5+ sessions on both sides) and papercut status (`new`, `persisting`, `gone`, `quiet`)
 
    Never recompute these numbers yourself; quote them.
 
@@ -65,9 +67,15 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
 
 5. **Villains lens.** For the top 3 outlier sessions, use `show.ts` (without `--grep`, or grepping errors and slow commands) and say what went wrong, with evidence: the session, the time, and the command or exchange.
 
-6. **Interviews** (if records have them): compare the agent's self-reported blockers with the measured friction. Say where they agree and where they don't. They are **uncalibrated** hypotheses, not measurements: calibration matched hand coding on the top blocker in 4/10 sessions. Their value is what measurement can't see, mainly D (wrong theories and rework, the largest self-reported cost), plus B and J. Agents also tend to name the cause (B: a broken tool) where a measured view names the effect (A: a slow loop); treat those as the same finding.
+6. **Since last time.** Use the comparison section:
+   - **KPI moves:** comparable rows only. A large move deserves one sentence on why, for example a different mix of tasks (check the outlier sessions) or a papercut that's gone.
+   - **Papercuts:** `gone` ones are candidate wins; name the fix if you can tell what it was. `new` ones are the fresh problems. A `persisting` one that grew is a priority. Never call a `quiet` one fixed: its project barely ran.
+   - **Previous recommendations:** read the Recommendations section of the latest earlier report in `~/.marple/reports/`. For each one, say whether the KPI it named moved, using the comparison numbers.
+   - The baseline is recomputed from records with the current rules, so it can differ from what the old report printed. That's intended, and makes the comparison fair.
 
-7. **Write the report** in markdown, using the template below. Save it as `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`, then render the HTML version next to it:
+7. **Interviews** (if records have them): compare the agent's self-reported blockers with the measured friction. Say where they agree and where they don't. They are **uncalibrated** hypotheses, not measurements: calibration matched hand coding on the top blocker in 4/10 sessions. Their value is what measurement can't see, mainly D (wrong theories and rework, the largest self-reported cost), plus B and J. Agents also tend to name the cause (B: a broken tool) where a measured view names the effect (A: a slow loop); treat those as the same finding.
+
+8. **Write the report** in markdown, using the template below. Save it as `~/.marple/reports/<YYYY-MM-DD>-<scope>.md`, then render the HTML version next to it:
    ```bash
    node "$M/src/html.ts" ~/.marple/reports/<file>.md
    ```
@@ -100,6 +108,11 @@ description: Build a marple agent-velocity report from recorded Claude Code sess
 
 ## Headline
 One sentence: what is slowest, and why.
+
+## Since last time
+<baseline window> vs <this window>. KPI moves (comparable rows only), papercuts gone / new /
+persisting-and-growing, and for each recommendation of the previous report: did its KPI move?
+If the baseline has no sessions, say so in one line.
 
 ## KPIs
 Table per project × env: sessions, deliverables (max(PRs,1) per session), agent h/PR,

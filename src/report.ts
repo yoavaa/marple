@@ -11,6 +11,7 @@ export interface ReportOptions {
   envs?: string[];
   includeNonInteractive?: boolean;
   top?: number;
+  baseline?: { since: string; until: string }; // DL#05: compare with this earlier window
 }
 
 // Kinds whose time is not agent time or overlaps other kinds: shown, never summed into totals.
@@ -89,6 +90,16 @@ export interface Outlier {
   synced_from: string | null;
 }
 
+export interface Comparison {
+  baseline: { since: string; until: string; sessions: number };
+  current: { since: string; until: string };
+  // [baseline, current]; comparable = both sides have MIN_SESSIONS
+  kpis: { project: string; env: string; comparable: boolean; sessions: [number, number]; agent_h_per_pr: [number, number];
+          input_per_pr: [number, number]; prompts_per_pr: [number, number] }[];
+  papercuts: { kind: FrictionKind; sig: string; cat: Category; status: "new" | "persisting" | "gone" | "quiet";
+               total_s: [number, number]; sessions: [number, number]; projects: string[] }[];
+}
+
 export interface ReportData {
   generated_at: string;
   scope: { sessions: number; excluded: Record<string, number>; from: string | null; to: string | null; envs: string[]; hosts: string[] };
@@ -106,6 +117,7 @@ export interface ReportData {
   outliers: { by_agent_h_per_pr: Outlier[]; by_input_per_pr: Outlier[]; by_friction: Outlier[] };
   interviews: { session_id: string; project: string; outcome: string; blockers: { summary: string; cat: Category; minutes_lost: number }[]; one_fix: string }[];
   summary_tokens: { input: number; output: number; sessions: number };
+  comparison: Comparison | null;
 }
 
 function groupBy<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
@@ -196,20 +208,84 @@ function retentionWarning(): string | null {
   return "cleanupPeriodDays is not set in ~/.claude/settings.json: transcripts are deleted after 30 days, so backfill and deep dives can't reach older sessions.";
 }
 
+// Below this many sessions a project × env is an indication, not a finding (also the comparison gate, DL#05).
+const MIN_SESSIONS = 5;
+const DAY_MS = 86_400_000;
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+// The window of the same length that ends the day before `since` (inclusive days).
+export function previousWindow(since: string, until: string): { since: string; until: string } {
+  const s = Date.parse(`${since}T00:00:00Z`);
+  const days = Math.round((Date.parse(`${until}T00:00:00Z`) - s) / DAY_MS) + 1;
+  return { since: isoDay(s - days * DAY_MS), until: isoDay(s - DAY_MS) };
+}
+
+const timed = (p: Papercut): boolean => p.total_s > 0 && !NOT_SUMMED.has(p.kind);
+
+function kpiRows(rs: SessionRecord[]): KpiRow[] {
+  return [...groupBy(rs, (r) => `${r.context.project}\u0000${r.context.env}`).entries()].map(([k, g]) => {
+    const [project, env] = k.split("\u0000");
+    return kpiRow(project, env, g);
+  });
+}
+
+// Both windows come from the same records and the same rules, so the baseline is recomputed, never stored (DL#05).
+function compare(all: SessionRecord[], o: ReportOptions, rs: SessionRecord[], kpis: KpiRow[], cuts: Papercut[], top: number): Comparison {
+  const b = o.baseline!;
+  const brs = selectRecords(all, { ...o, since: b.since, until: b.until }).included;
+  const key = (x: { project: string; env: string }) => `${x.project}\u0000${x.env}`;
+  const before = new Map(kpiRows(brs).map((k) => [key(k), k]));
+  const after = new Map(kpis.map((k) => [key(k), k]));
+  const pair = (x: KpiRow | undefined, y: KpiRow | undefined, f: (k: KpiRow) => number): [number, number] => [x ? f(x) : 0, y ? f(y) : 0];
+  const kpiPairs = [...new Set([...before.keys(), ...after.keys()])].map((k) => {
+    const [x, y] = [before.get(k), after.get(k)];
+    const [project, env] = k.split("\u0000");
+    return {
+      project, env,
+      comparable: (x?.sessions ?? 0) >= MIN_SESSIONS && (y?.sessions ?? 0) >= MIN_SESSIONS,
+      sessions: pair(x, y, (r) => r.sessions),
+      agent_h_per_pr: pair(x, y, (r) => r.agent_h_per_pr),
+      input_per_pr: pair(x, y, (r) => r.input_per_pr),
+      prompts_per_pr: pair(x, y, (r) => r.prompts_per_pr),
+    };
+  }).sort((p, q) => q.sessions[0] + q.sessions[1] - (p.sessions[0] + p.sessions[1]));
+
+  // A papercut that vanished only counts as gone when its project kept working in this window.
+  const activity = new Map<string, number>();
+  for (const r of rs) activity.set(r.context.project, (activity.get(r.context.project) ?? 0) + 1);
+  const pkey = (p: Papercut) => `${p.kind}\u0000${p.sig}`;
+  const pb = new Map(papercuts(brs).filter(timed).map((p) => [pkey(p), p]));
+  const pc = new Map(cuts.filter(timed).map((p) => [pkey(p), p]));
+  const cutPairs = [...new Set([...pb.keys(), ...pc.keys()])].map((k) => {
+    const [x, y] = [pb.get(k), pc.get(k)];
+    const p = (y ?? x)!;
+    const status: Comparison["papercuts"][number]["status"] = x && y ? "persisting" : y ? "new"
+      : x!.projects.some((pr) => (activity.get(pr) ?? 0) >= MIN_SESSIONS) ? "gone" : "quiet";
+    return {
+      kind: p.kind, sig: p.sig, cat: p.cat, status,
+      total_s: [x?.total_s ?? 0, y?.total_s ?? 0] as [number, number],
+      sessions: [x?.sessions ?? 0, y?.sessions ?? 0] as [number, number],
+      projects: [...new Set([...(x?.projects ?? []), ...(y?.projects ?? [])])].sort(),
+    };
+  }).sort((p, q) => Math.max(...q.total_s) - Math.max(...p.total_s)).slice(0, top);
+
+  return {
+    baseline: { ...b, sessions: brs.length },
+    current: { since: o.since ?? "", until: o.until ?? isoDay(Date.now()) },
+    kpis: kpiPairs,
+    papercuts: cutPairs,
+  };
+}
+
 export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportData {
   const top = o.top ?? 25;
   const { included: rs, excluded } = selectRecords(all, o);
   const starts = rs.map((r) => r.time.start).filter((x): x is string => !!x).sort();
   const groups = groupBy(rs, (r) => `${r.context.project}\u0000${r.context.env}`);
-  const kpis = [...groups.entries()]
-    .map(([k, g]) => {
-      const [project, env] = k.split("\u0000");
-      return kpiRow(project, env, g);
-    })
-    .sort((a, b) => b.agent_h - a.agent_h);
+  const kpis = kpiRows(rs).sort((a, b) => b.agent_h - a.agent_h);
 
   const cuts = papercuts(rs);
-  const byTime = cuts.filter((p) => p.total_s > 0 && !NOT_SUMMED.has(p.kind)).sort((a, b) => b.total_s - a.total_s).slice(0, top);
+  const byTime = cuts.filter(timed).sort((a, b) => b.total_s - a.total_s).slice(0, top);
   const bySessions = cuts.filter((p) => p.kind !== "correction").sort((a, b) => b.sessions - a.sessions || b.total_s - a.total_s).slice(0, top);
   const corrections = cuts
     .filter((p) => p.kind === "correction")
@@ -280,7 +356,7 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
   if (ret) warnings.push(ret);
   const unsummarized = rs.filter((r) => !r.summary).length;
   if (unsummarized) warnings.push(`${unsummarized} of ${rs.length} sessions have no summary yet (run extract.ts --all).`);
-  const small = kpis.filter((k) => k.sessions < 5).map((k) => `${k.project}/${k.env}`);
+  const small = kpis.filter((k) => k.sessions < MIN_SESSIONS).map((k) => `${k.project}/${k.env}`);
   if (small.length) warnings.push(`Fewer than 5 sessions (indications, not findings): ${small.join(", ")}.`);
 
   return {
@@ -320,6 +396,7 @@ export function aggregate(all: SessionRecord[], o: ReportOptions = {}): ReportDa
       output: rs.reduce((n, r) => n + (r.summary?.tokens.output ?? 0), 0),
       sessions: rs.filter((r) => r.summary).length,
     },
+    comparison: o.baseline ? compare(all, o, rs, kpis, cuts, top) : null,
   };
 }
 
@@ -327,6 +404,33 @@ const M = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : `${Math.round(
 const min = (s: number) => `${Math.round(s / 60)}m`;
 const short = (id: string) => id.slice(0, 8);
 const cell = (s: string) => s.replace(/\|/g, "\\|");
+
+function delta([b, c]: [number, number]): string {
+  if (!b) return "";
+  const pct = Math.round(((c - b) / b) * 100);
+  return ` (${pct < 0 ? "−" : "+"}${Math.abs(pct)}%)`;
+}
+
+function renderComparison(L: string[], c: Comparison): void {
+  L.push("", `## Since the previous window (${c.baseline.since} → ${c.baseline.until} vs ${c.current.since} → ${c.current.until})`, "");
+  if (!c.baseline.sessions) {
+    L.push("No sessions in the baseline window, so there's nothing to compare yet.");
+    return;
+  }
+  L.push("Both windows are computed from the same records with the current rules. Changes are shown only for rows with 5+ sessions on both sides.", "");
+  L.push("| project | env | sessions | agent h/PR | input/PR | prompts/PR |", "|---|---|---|---|---|---|");
+  for (const k of c.kpis) {
+    const d = (p: [number, number]) => (k.comparable ? delta(p) : "");
+    L.push(`| ${k.project} | ${k.env} | ${k.sessions[0]} → ${k.sessions[1]}${k.comparable ? "" : " (small)"} | ` +
+      `${k.agent_h_per_pr[0].toFixed(2)} → ${k.agent_h_per_pr[1].toFixed(2)}${d(k.agent_h_per_pr)} | ` +
+      `${M(k.input_per_pr[0])} → ${M(k.input_per_pr[1])}${d(k.input_per_pr)} | ${k.prompts_per_pr[0]} → ${k.prompts_per_pr[1]}${d(k.prompts_per_pr)} |`);
+  }
+  L.push("", "Papercuts: gone = vanished while its project kept working (5+ sessions); quiet = vanished, but too little activity to tell.", "");
+  L.push("| status | papercut | cat | time before → after | sessions | projects |", "|---|---|---|---|---|---|");
+  for (const p of c.papercuts) {
+    L.push(`| ${p.status} | ${p.kind} \`${cell(p.sig)}\` | ${p.cat} | ${min(p.total_s[0])} → ${min(p.total_s[1])} | ${p.sessions[0]} → ${p.sessions[1]} | ${p.projects.join(", ")} |`);
+  }
+}
 
 export function renderMarkdown(d: ReportData): string {
   const L: string[] = [];
@@ -342,6 +446,7 @@ export function renderMarkdown(d: ReportData): string {
   for (const k of d.kpis) {
     L.push(`| ${k.project} | ${k.env} | ${k.sessions} | ${k.deliverables} | ${k.agent_h} | ${k.agent_h_per_pr.toFixed(2)} | ${M(k.input_per_pr)} · ${M(k.output_per_pr)} | ${M(k.input_per_agent_h)} · ${M(k.output_per_agent_h)} | ${M(k.median_context)} | ${k.median_step_s} | ${k.prompts_per_pr} | ${k.compactions} |`);
   }
+  if (d.comparison) renderComparison(L, d.comparison);
   L.push("", "## Where agent time goes (% of agent time)", "");
   L.push("| project | env | model+other | test | build | install | ci | explore | other shell |");
   L.push("|---|---|---|---|---|---|---|---|---|");
@@ -412,10 +517,22 @@ async function main(): Promise<void> {
       "include-noninteractive": { type: "boolean", default: false },
       top: { type: "string" },
       format: { type: "string", default: "md" },
+      compare: { type: "boolean", default: false },
+      "baseline-since": { type: "string" },
+      "baseline-until": { type: "string" },
       dir: { type: "string" },
     },
   });
+  let baseline: ReportOptions["baseline"];
+  if (values["baseline-since"] || values["baseline-until"]) {
+    if (!values["baseline-since"] || !values["baseline-until"]) throw new Error("--baseline-since and --baseline-until go together");
+    baseline = { since: values["baseline-since"], until: values["baseline-until"] };
+  } else if (values.compare) {
+    if (!values.since) throw new Error("--compare needs --since");
+    baseline = previousWindow(values.since, values.until ?? isoDay(Date.now()));
+  }
   const data = aggregate(listRecords(values.dir ?? sessionsDir()), {
+    baseline,
     since: values.since,
     until: values.until,
     projects: values.project?.flatMap((p) => p.split(",")),

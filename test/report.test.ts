@@ -135,3 +135,68 @@ test("html: report markdown renders tables, lists, quotes and escapes", async ()
   assert.match(body, /<ul><li>one<br>more<\/li><li>two<\/li><\/ul>/);
   assert.match(page(md), /<!doctype html>/);
 });
+
+test("DL#05 previousWindow: same length, ending the day before", async () => {
+  const { previousWindow } = await import("../src/report.ts");
+  assert.deepEqual(previousWindow("2026-12-01", "2026-12-30"), { since: "2026-11-01", until: "2026-11-30" });
+  assert.deepEqual(previousWindow("2026-03-01", "2026-03-01"), { since: "2026-02-28", until: "2026-02-28" });
+});
+
+test("DL#05 comparison: KPI pairs gated at 5 sessions; papercuts new / persisting / gone / quiet", () => {
+  const before = "2026-11-20T10:00:00Z";
+  const after = "2026-12-10T10:00:00Z";
+  const all = [
+    // jay: 5 sessions in each window → comparable
+    ...Array.from({ length: 5 }, (_, i) => rec({ project: "jay", start: before, agentS: 3600, prs: 1,
+      friction: i < 2 ? [f("rerun", "yarn vitest run", 300, "B"), f("slow_cmd", "yarn install", 200)] : [] })),
+    ...Array.from({ length: 5 }, (_, i) => rec({ project: "jay", start: after, agentS: 1800, prs: 1,
+      friction: i < 1 ? [f("rerun", "yarn vitest run", 100, "B"), f("ci_wait", "gh pr checks <n> --watch", 400, "F")] : [] })),
+    // wix: active before, one session after → its vanished papercut is quiet, not gone
+    ...Array.from({ length: 5 }, () => rec({ project: "wix", start: before, friction: [f("slow_cmd", "bazel build <path>", 120)] })),
+    rec({ project: "wix", start: after }),
+    rec({ project: "jay", start: "2026-10-01T00:00:00Z", friction: [f("slow_cmd", "ancient", 9999)] }), // outside both windows
+  ];
+  const d = aggregate(all, { since: "2026-12-01", until: "2026-12-30", baseline: { since: "2026-11-01", until: "2026-11-30" } });
+  const c = d.comparison!;
+  assert.deepEqual(c.baseline, { since: "2026-11-01", until: "2026-11-30", sessions: 10 });
+  const jay = c.kpis.find((k) => k.project === "jay")!;
+  assert.equal(jay.comparable, true);
+  assert.deepEqual(jay.sessions, [5, 5]);
+  assert.deepEqual(jay.agent_h_per_pr, [1, 0.5]);
+  const wix = c.kpis.find((k) => k.project === "wix")!;
+  assert.equal(wix.comparable, false);
+  assert.deepEqual(wix.sessions, [5, 1]);
+
+  const st = Object.fromEntries(c.papercuts.map((p) => [p.sig, p.status]));
+  assert.deepEqual(st, {
+    "yarn vitest run": "persisting",
+    "yarn install": "gone",
+    "gh pr checks <n> --watch": "new",
+    "bazel build <path>": "quiet",
+  });
+  const rr = c.papercuts.find((p) => p.sig === "yarn vitest run")!;
+  assert.deepEqual([rr.total_s, rr.sessions], [[600, 100], [2, 1]]);
+  assert.equal(c.papercuts.some((p) => p.sig === "ancient"), false);
+
+  const md = renderMarkdown(d);
+  assert.match(md, /## Since the previous window \(2026-11-01 → 2026-11-30 vs 2026-12-01 → 2026-12-30\)/);
+  assert.match(md, /\| jay \| laptop \| 5 → 5 \| 1\.00 → 0\.50 \(−50%\)/);
+  assert.match(md, /\| wix \| laptop \| 5 → 1 \(small\) \|/);
+  assert.match(md, /\| gone \| slow_cmd `yarn install` \| A \| 7m → 0m \| 2 → 0 \| jay \|/);
+  assert.equal(renderMarkdown(aggregate(all, { since: "2026-12-01" })).includes("Since the previous window"), false);
+});
+
+test("DL#05 CLI: --compare needs --since; default baseline is the previous window", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/marple-cmp-`);
+  const run = (...a: string[]) => spawnSync(process.execPath, ["src/report.ts", "--dir", dir, "--format", "json", ...a]);
+  const bad = run("--compare");
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr.toString(), /--compare needs --since/);
+  const ok = JSON.parse(run("--since", "2026-12-01", "--until", "2026-12-30", "--compare").stdout.toString());
+  assert.deepEqual([ok.comparison.baseline.since, ok.comparison.baseline.until], ["2026-11-01", "2026-11-30"]);
+  const custom = JSON.parse(run("--since", "2026-12-01", "--baseline-since", "2026-10-01", "--baseline-until", "2026-10-31").stdout.toString());
+  assert.equal(custom.comparison.baseline.since, "2026-10-01");
+});

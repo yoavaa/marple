@@ -181,7 +181,9 @@ The skill syncs the remotes, refreshes local records, runs `report.ts`, digs int
 - `~/.marple/reports/<date>-<scope>.md`
 - `~/.marple/reports/<date>-<scope>.html`
 
-The report has these sections: Headline, KPIs, Where the time goes, Papercuts, Access, Category totals, Villains, Recommendations, and Caveats.
+The report covers the last 30 days unless you ask for another range. It also compares them with the 30 days before: KPI changes per project, and papercuts that are new, gone or still there. If there's an earlier report, it checks whether its recommendations moved the KPIs they named.
+
+The report has these sections: Headline, Since last time, KPIs, Where the time goes, Papercuts, Access, Category totals, Villains, Recommendations, and Caveats.
 
 **Optional: agent interviews.** Ask the skill to interview sessions, and it resumes a copy of each old session and asks the agent for a structured retro: blockers, the one fix it would make, missing knowledge, repeated rules and access issues. It shows a token estimate first, and only runs after you say yes. Interviews are **uncalibrated** (they matched hand coding on the top blocker in 3–4 of 10 sessions), so the report shows them next to the measured friction, never instead of it. Their value is what timing can't see, mainly wrong approaches and rework (D).
 
@@ -225,7 +227,7 @@ You don't need these for normal use, because the skills run them for you. They'r
 | `node src/extract.ts --all --interview [--since D] [--project P] [--min-agent-min N] [--max N] [--reinterview] [--yes]` | Interview old sessions (a dry run with a token estimate unless `--yes`) |
 | `node src/extract.ts --transcript PATH --print` | Extract one transcript and print the record |
 | `node src/sync.ts [--remote NAME] [--backfill]` | Pull records from remotes, optionally running a backfill there first |
-| `node src/report.ts --since YYYY-MM-DD [--until D] [--project a,b] [--env laptop,coder] [--top N] [--format json]` | The deterministic numbers behind a report |
+| `node src/report.ts --since YYYY-MM-DD [--until D] [--compare \| --baseline-since D --baseline-until D] [--project a,b] [--env laptop,coder] [--top N] [--format json]` | The deterministic numbers behind a report, optionally compared with an earlier window |
 | `node src/show.ts --session <id-prefix> [--grep REGEX] [--context N] [--max N]` | A condensed session timeline, for deep dives |
 | `node src/html.ts <report.md>` | Render a markdown report as standalone HTML |
 
