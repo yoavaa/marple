@@ -1,5 +1,5 @@
 {
-  "name": "marple-local",
+  "name": "marple",
   "owner": { "name": "Yoav Abrahami" },
   "plugins": [
     {
