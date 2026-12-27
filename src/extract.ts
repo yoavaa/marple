@@ -120,7 +120,10 @@ export function transcriptState(
 async function runHookInput(file: string, config: MarpleConfig, withSummary: boolean): Promise<void> {
   const hook = JSON.parse(readFileSync(file, "utf8")) as HookInput;
   if (!hook.transcript_path || !existsSync(hook.transcript_path)) {
-    log(`hook input ${basename(file)}: transcript missing (${hook.transcript_path})`);
+    // No project dir either: a session that never persisted (e.g. headless `claude -p`), not worth a log line.
+    if (hook.transcript_path && existsSync(dirname(hook.transcript_path))) {
+      log(`hook input ${basename(file)}: transcript missing (${hook.transcript_path})`);
+    }
     unlinkSync(file);
     return;
   }

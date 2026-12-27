@@ -201,6 +201,24 @@ test("hook input via the CLI: context captured, input consumed, end reasons appe
   assert.ok(r.context.host);
 });
 
+test("hook input without a transcript: silent when nothing was persisted, logged when the file alone is missing", () => {
+  const ws = useWorkspace();
+  const inputs = join(ws.home, "hook-inputs");
+  mkdirSync(inputs, { recursive: true });
+  const env = { ...process.env, MARPLE_HOME: ws.home, MARPLE_NO_SUMMARY: "1" };
+  const logFile = join(ws.home, "marple.log");
+  const send = (name: string, transcript: string) => {
+    const f = join(inputs, `${name}.json`);
+    writeFileSync(f, JSON.stringify({ session_id: name, transcript_path: transcript, cwd: process.cwd(), reason: "other" }));
+    execFileSync(process.execPath, ["src/extract.ts", "--hook-input", f], { env });
+    assert.equal(existsSync(f), false, "input consumed either way");
+  };
+  send("headless", join(ws.home, "no-such-project", "x.jsonl")); // e.g. claude -p with persistence off
+  assert.equal(existsSync(logFile) ? readFileSync(logFile, "utf8") : "", "");
+  send("lost", join(ws.home, "hook-inputs", "gone.jsonl")); // directory exists, file doesn't: worth a line
+  assert.match(readFileSync(logFile, "utf8"), /lost\.json: transcript missing/);
+});
+
 test("interview: dry run by default; --yes stores a structured retro with no tools", async () => {
   const ws = useWorkspace();
   mkdirSync(ws.home, { recursive: true });

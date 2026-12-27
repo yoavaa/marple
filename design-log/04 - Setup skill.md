@@ -1,6 +1,6 @@
 # DL#04: Setup skill (`/marple:setup`)
 
-Status: **Implemented** (phases 1–5, 2026-12-27; phase 6 partly: the skill itself still needs a live run). Builds on DL#02 and DL#03.
+Status: **Implemented** (2026-12-27; live runs on 0.0.2 and 0.0.4). Builds on DL#02 and DL#03.
 
 ## Decisions for the Implementer (TL;DR)
 
@@ -267,3 +267,14 @@ The health table was right (node, hook, retention 365, coder-jay synced), and th
 **Deviation:** `transcripts.active` is a field the design didn't have.
 
 **Claims falsified:** DL#04 criterion 4 assumed `status.ts` would show nothing to do right after an import. It can't while sessions are running; fixed as above.
+
+### Second live run (0.0.4, 2026-12-27): criteria 4 and 5 met
+
+`/marple:setup` on the laptop skipped hook, retention and remotes, asked no questions, and went straight to the overview (377 sessions, 93 synced from `coder-jay`, no warnings). It imported 2 sessions first. Both were real work, not a bug: they ended at 11:59:35 when the user closed terminals to restart Claude Code after the plugin update, and `marple.log` has no hook line for them. The SessionEnd hook doesn't fire on every exit. The `--all` safety net in setup and report catches those sessions, as designed (♻️ DL#02 "backfill").
+
+**Finding: log noise.** `marple.log` had 238 `transcript missing` lines, one every 16 minutes. 237 of them were `~/.coderplex/local` sessions, whose project directory doesn't exist: a headless `claude` that never persists a transcript.
+**Fix (0.0.5):** `runHookInput` logs only when the transcript's directory exists but the file doesn't. A missing directory means the session never persisted anything, so it's skipped without a line. The input is consumed either way.
+
+**Tests: 29/29 passing** (1 new: silent skip vs. logged miss). `tsc --noEmit` is clean.
+
+**Claims falsified:** none.
