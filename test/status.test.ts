@@ -49,7 +49,9 @@ test("DL#04 cleanupPeriodDays: unset, set, unreadable", () => {
 
 test("DL#04 status: hook health, transcript states, records, retention, remotes", async () => {
   const ws = useWorkspace();
-  ws.write("-w-demo", ID, richSession().main);
+  const p = ws.write("-w-demo", ID, richSession().main);
+  const hourAgo = new Date(Date.now() - 3600_000);
+  utimesSync(p, hourAgo, hourAgo); // older than the active window
   const fresh = status();
   assert.equal(fresh.transcripts.on_disk, 1);
   assert.equal(fresh.transcripts.new, 1);
@@ -126,4 +128,39 @@ test("DL#04 remote backfill on a fresh install: no plugin-root, found through in
   assert.equal(typeof out.fresh, "number");
   assert.equal(readFileSync(join(home, ".marple", "plugin-root"), "utf8"), process.cwd(), "the first run writes plugin-root");
   assert.equal(existsSync(join(home, ".marple", "sessions")), true);
+});
+
+test("DL#04 status: transcripts written in the last minutes are active, not work to do", async () => {
+  const ws = useWorkspace();
+  process.env.MARPLE_NO_SUMMARY = "1";
+  const p = ws.write("-w-demo", ID, richSession().main); // mtime = now: a running session
+  const s1 = status();
+  assert.equal(s1.transcripts.new, 0);
+  assert.equal(s1.transcripts.active, 1);
+  assert.equal(s1.transcripts.summary_tokens_estimate, 0);
+
+  await backfill({ config: {}, withSummary: false, quiet: true });
+  const later = new Date(Date.now() + 1000);
+  utimesSync(p, later, later); // the running session grew after its import
+  const s2 = status();
+  assert.deepEqual([s2.transcripts.stale, s2.transcripts.active, s2.transcripts.fresh], [0, 1, 0]);
+
+  const old = new Date(Date.now() - 3600_000);
+  utimesSync(p, old, old);
+  assert.equal(status().transcripts.fresh, 1, "an old, imported transcript is fresh");
+  delete process.env.MARPLE_NO_SUMMARY;
+});
+
+test("DL#04 backfill progress: no carriage-return spam when stderr is not a terminal", async () => {
+  const ws = useWorkspace();
+  for (const id of ["99999999-9999-4999-8999-999999999991", "99999999-9999-4999-8999-999999999992"]) {
+    ws.write("-w-demo", id, richSession().main);
+  }
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync(process.execPath, ["src/extract.ts", "--all"], {
+    env: { ...process.env, MARPLE_HOME: ws.home, MARPLE_CLAUDE_PROJECTS: ws.projects, MARPLE_NO_SUMMARY: "1" },
+  });
+  const err = r.stderr.toString();
+  assert.equal(err.includes("\r"), false, JSON.stringify(err));
+  assert.equal(err.trim(), "marple: extracting 2 transcripts");
 });

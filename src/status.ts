@@ -8,17 +8,18 @@ import { summaryEnabled, transcriptState } from "./extract.ts";
 import type { TranscriptState } from "./extract.ts";
 import { selectRecords } from "./report.ts";
 import { cleanupPeriodDays, hookInputsDir, isMain, listRecords, loadConfig, marpleHome, projectsDir } from "./store.ts";
-import { listTranscripts } from "./transcript.ts";
+import { listTranscripts, transcriptMtime } from "./transcript.ts";
 
 const MIN_NODE = [22, 18];
 const MIN_RETENTION_DAYS = 90;
+const ACTIVE_MS = 10 * 60_000; // written this recently: a session still running (likely the one asking)
 const SUMMARY_TOKENS = 1000; // one Haiku summary call (DL#02 "Summary")
 
 export interface Status {
   node: { path: string; version: string; ok: boolean };
   plugin_root: string;
   hook: { last_hook_record: string | null; pending_inputs: number; node_not_found: { count: number; last: string | null } };
-  transcripts: Record<TranscriptState, number> & {
+  transcripts: Record<TranscriptState | "active", number> & {
     on_disk: number; bytes: number; oldest: string | null; newest: string | null; summary_tokens_estimate: number;
   };
   records: {
@@ -51,13 +52,16 @@ export function status(): Status {
   const records = listRecords();
   const byId = new Map(records.filter((r) => !r.synced_from).map((r) => [r.session_id, r]));
 
-  const states: Record<TranscriptState, number> = { new: 0, stale: 0, needs_summary: 0, fresh: 0 };
+  // Running sessions are always behind their record; the hook imports them when they end (DL#04 live run).
+  const states: Record<TranscriptState | "active", number> = { new: 0, stale: 0, needs_summary: 0, fresh: 0, active: 0 };
+  const now = Date.now();
   let bytes = 0;
   let oldest = Infinity;
   let newest = 0;
   const transcripts = listTranscripts(projectsDir());
   for (const t of transcripts) {
-    states[transcriptState(t, byId.get(basename(t, ".jsonl")) ?? null, { withSummary })]++;
+    const state = transcriptState(t, byId.get(basename(t, ".jsonl")) ?? null, { withSummary });
+    states[state !== "fresh" && now - transcriptMtime(t) < ACTIVE_MS ? "active" : state]++;
     const st = statSync(t);
     bytes += st.size;
     oldest = Math.min(oldest, st.mtimeMs);

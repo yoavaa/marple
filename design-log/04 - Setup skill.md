@@ -252,3 +252,18 @@ node src/extract.ts --all   # only works from a checkout; the report skill alrea
 - **`summaryEnabled()` is now exported from `extract.ts`,** so status uses the same "are summaries on?" rule as backfill.
 
 **Claims falsified:** none. Q3's ⚠️ (`claude` on the remote's login PATH) was verified on Coder.
+
+### First live run of `/marple:setup` (0.0.2, 2026-12-27)
+
+The health table was right (node, hook, retention 365, coder-jay synced), and the overview listed 376 sessions from 2026-11-03 to 2026-12-27. It found two bugs, both fixed in 0.0.3:
+
+- **A re-run could never be a no-op (criterion 4).** The session running setup is always newer than its record, so `status.ts` counted it as `stale` on every run, and any other open session too. The import step then always ran.
+  **Fix:** `status.ts` puts any non-fresh transcript written in the last 10 minutes into a new `transcripts.active` count, which is left out of the token estimate. The skill never imports for active sessions alone, because the hook imports each one when it ends. `transcriptState()` and `backfill()` are unchanged, so a report still refreshes running sessions.
+- **Progress flooded the output.** The skill runs the import without `--quiet`, but outside a terminal the `\r` counter turned into one 281-step line.
+  **Fix:** `backfill()` writes the `\r` counter only when stderr is a terminal. Otherwise it writes one line per stage (`marple: extracting 281 transcripts`).
+
+**Tests: 25/25 passing** (2 new: the active window, and non-terminal progress). `tsc --noEmit` is clean. After the fix, laptop status shows `active 1` (this session) and nothing else to do.
+
+**Deviation:** `transcripts.active` is a field the design didn't have.
+
+**Claims falsified:** DL#04 criterion 4 assumed `status.ts` would show nothing to do right after an import. It can't while sessions are running; fixed as above.

@@ -33,7 +33,7 @@ Gets marple from "plugin installed" to "history imported, hook working, remotes 
      node -e 'const f=require("os").homedir()+"/.claude/settings.json",fs=require("fs");const s=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")):{};s.cleanupPeriodDays=365;fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n")'
      ```
 
-4. **Import past sessions.** If `transcripts.new + stale + needs_summary > 0`:
+4. **Import past sessions.** If `transcripts.new + stale + needs_summary > 0`. `transcripts.active` counts sessions still running, this one included. They aren't work to do: the hook imports each one when it ends, so never run the import for them alone.
    - Tell the user how many sessions will be imported, and the token estimate (`summary_tokens_estimate`, small Haiku calls). It takes about 2 minutes per 100 sessions.
    - Run it, without `--quiet`, so progress shows:
      ```bash

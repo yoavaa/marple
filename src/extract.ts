@@ -145,8 +145,12 @@ export async function backfill(opts: {
 }): Promise<Record<string, number>> {
   ensureDirs();
   const stats = { hook_inputs: 0, extracted: 0, fresh: 0, summarized: 0, failed: 0 };
-  const say = (m: string) => {
-    if (!opts.quiet) process.stderr.write(m);
+  // A terminal gets a live counter; anything else (a skill's Bash tool, a log) gets one line per stage.
+  const tty = !!process.stderr.isTTY;
+  const progress = (stage: string, i: number, n: number) => {
+    if (opts.quiet) return;
+    if (tty) process.stderr.write(`\rmarple: ${stage} ${i}/${n}${i === n ? "\n" : ""}`);
+    else if (i === 1) process.stderr.write(`marple: ${stage} ${n} ${stage === "extracting" ? "transcripts" : "sessions"}\n`);
   };
   for (const f of readdirSync(hookInputsDir()).filter((x) => x.endsWith(".json")).sort()) {
     try {
@@ -160,7 +164,7 @@ export async function backfill(opts: {
   const toSummarize: { record: SessionRecord; digest: Digest }[] = [];
   const all = listTranscripts(projectsDir());
   for (const [i, t] of all.entries()) {
-    say(`\rmarple: extracting ${i + 1}/${all.length}`);
+    progress("extracting", i + 1, all.length);
     try {
       const state = transcriptState(t, readRecord(basename(t, ".jsonl")), opts);
       if (state === "fresh") {
@@ -177,14 +181,12 @@ export async function backfill(opts: {
       log(`extract ${t} failed: ${(e as Error).message}`);
     }
   }
-  say("\n");
   let done = 0;
   await pool(toSummarize, 3, async ({ record, digest }) => {
     const r = await addSummary(record, digest, opts.config);
     if (r.summary) stats.summarized++;
-    say(`\rmarple: summarizing ${++done}/${toSummarize.length}`);
+    progress("summarizing", ++done, toSummarize.length);
   });
-  if (toSummarize.length) say("\n");
   return stats;
 }
 
